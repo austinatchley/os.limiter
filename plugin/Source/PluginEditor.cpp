@@ -205,7 +205,7 @@ void ZLLimiterEditor::updateResponse() {
 void ZLLimiterEditor::timerCallback() {
     updateResponse();
     constexpr float dt = 1.f / 60.f, fallLevel = 24.f * dt, fallGr = 18.f * dt;
-    constexpr int holdFrames = 90;
+    static constexpr int holdFrames = 90;   // static: MSVC will not capture a constexpr local
     auto ballistic = [](float& disp, float v, float fall) { disp = v > disp ? v : std::max(v, disp - fall); };
     auto peakHold = [](float& pk, int& hold, float v, float fall) {
         if (v >= pk) { pk = v; hold = holdFrames; } else if (hold > 0) --hold; else pk -= fall;
