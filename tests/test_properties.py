@@ -1,0 +1,132 @@
+"""Agentic test layer 1: invariants every component combination must satisfy.
+Fast enough to run on every change:  python -m pytest tests -q"""
+import itertools
+import os
+import sys
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from zlimiter import corpus as C  # noqa: E402
+from zlimiter.analysis import true_peak_db, true_peak_ref_db  # noqa: E402
+from zlimiter import components  # noqa: E402,F401  (populates REGISTRY)
+from zlimiter.core import REGISTRY, Chain  # noqa: E402
+
+FS = C.FS
+CEIL = -0.6
+TOL = 0.01
+
+
+def _sig(kind, n=FS, seed=0):
+    x = _raw(kind, n, seed)
+    f = int(0.005 * FS)                    # 5 ms fades: a step at the file edge rings in any meter
+    r = np.sin(np.linspace(0, np.pi / 2, f)) ** 2
+    x[:f] *= r[:, None]
+    x[-f:] *= r[::-1, None]
+    return x
+
+
+def _raw(kind, n=FS, seed=0):
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / FS
+    if kind == "silence":
+        return np.zeros((n, 2))
+    if kind == "dc":
+        return np.full((n, 2), 1.5)
+    if kind == "impulses":
+        x = np.zeros((n, 2)); x[::4800] = 3.0; return x
+    if kind == "square":
+        return np.stack([np.sign(np.sin(2 * np.pi * 997 * t))] * 2, 1) * 2.0
+    if kind == "nyquist":
+        return np.stack([np.cos(np.pi * np.arange(n) + 0.3)] * 2, 1) * 1.5
+    if kind == "noise_hot":
+        return rng.standard_normal((n, 2)) * 1.0
+    if kind == "hard_pan":
+        x = np.zeros((n, 2)); x[:, 0] = 1.8 * np.sin(2 * np.pi * 60 * t); return x
+    if kind == "antiphase":
+        s = 1.6 * np.sin(2 * np.pi * 220 * t); return np.stack([s, -s], 1)
+    raise ValueError(kind)
+
+
+EDGE = ["silence", "dc", "impulses", "square", "nyquist", "noise_hot", "hard_pan", "antiphase"]
+STAGE1 = [dict(zip(["detector", "smoother", "release"], c)) for c in itertools.product(
+    REGISTRY["detector"], ["cascade", "slew_jerk", "smoothstep", "none"], ["one_pole", "dual", "crest"])]
+
+
+def _cfg(d):
+    return {k: {"type": v} for k, v in d.items()}
+
+
+@pytest.mark.parametrize("kind", EDGE)
+def test_ceiling_edge_signals(kind):
+    """Strict TP stage holds the ceiling on pathological inputs (4x meter and 16x reference)."""
+    x = _sig(kind)
+    y = Chain({}).process(x, FS)
+    assert np.all(np.isfinite(y))
+    if kind != "silence":
+        assert true_peak_db(y) <= CEIL + TOL
+        assert true_peak_ref_db(y) <= CEIL + 0.05, "continuous-time reference"
+
+
+@pytest.mark.parametrize("combo", STAGE1, ids=lambda d: "-".join(d.values()))
+def test_ceiling_all_stage1_variants(combo):
+    """Whatever stage 1 does, the TP stage guarantees the ceiling."""
+    items = C.normalise({k: v for k, v in C.synth_items(dur=2).items() if k in ("mix_edm", "src_kick")}, CEIL, 6.0)
+    for x, _ in items.values():
+        y = Chain(_cfg(combo)).process(x, FS)
+        assert true_peak_db(y) <= CEIL + TOL
+
+
+@pytest.mark.parametrize("character", [0.0, 0.25, 0.5, 0.75, 1.0])
+def test_character_monotone_sub_distortion(character):
+    """More Character must never make 41 Hz third harmonic worse (macro sanity)."""
+    t = np.arange(2 * FS) / FS
+    x = np.stack([1.4 * np.sin(2 * np.pi * 41 * t)] * 2, 1)
+    def h3(c):
+        y = Chain({"character": c}).process(x, FS)[FS // 2:, 0]
+        S = np.abs(np.fft.rfft(y * np.blackman(len(y))))
+        f = np.fft.rfftfreq(len(y), 1 / FS)
+        pk = lambda q: S[np.abs(f - q) < 2].max()  # noqa: E731
+        return 20 * np.log10(pk(123) / pk(41))
+    if character > 0:
+        assert h3(character) <= h3(character - 0.25) + 0.5
+
+
+def test_below_threshold_is_transparent():
+    """Signals that never reach threshold pass bit-transparently (apart from latency alignment)."""
+    rng = np.random.default_rng(1)
+    x = rng.standard_normal((FS, 2)) * 0.05
+    y = Chain({}).process(x, FS)
+    assert np.max(np.abs(y - x)) < 1e-12
+
+
+def test_gain_reduction_bounded_and_finite():
+    items = C.normalise(C.synth_items(dur=2), CEIL, 3.0)
+    for name, (x, _) in items.items():
+        _, ctx = Chain({}).process(x, FS, return_ctx=True)
+        gr = ctx.sig["gr"]
+        assert np.all(np.isfinite(gr)) and gr.min() >= 0 and gr.max() < 12, name
+
+
+def test_link_full_means_identical_gain():
+    x = _sig("hard_pan")
+    _, ctx = Chain({"linker": {"type": "fixed", "amount": 1.0}}).process(x, FS, return_ctx=True)
+    assert np.allclose(ctx.sig["gr"][0], ctx.sig["gr"][1])
+
+
+def test_mono_input_mono_output():
+    x = np.sin(2 * np.pi * 80 * np.arange(FS) / FS) * 2.0
+    y = Chain({}).process(x, FS)
+    assert np.allclose(y[:, 0], y[:, 1])
+
+
+@pytest.mark.parametrize("fs", [44100, 88200, 96000, 192000])
+def test_sample_rate_ceiling(fs):
+    """Ceiling holds at other rates. NOTE: TP FIR is designed for 48k; at 44.1k its passband edge
+    scales to 19.75 kHz - covered by the HF guard."""
+    t = np.arange(fs) / fs
+    rng = np.random.default_rng(2)
+    x = np.stack([np.sin(2 * np.pi * 50 * t)] * 2, 1) + 0.6 * rng.standard_normal((fs, 2))
+    y = Chain({}).process(x * 1.5, fs)
+    assert true_peak_db(y) <= CEIL + TOL

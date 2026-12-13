@@ -64,9 +64,10 @@ struct Biquad {
 // 4th-order Butterworth LP as two biquads.
 struct Butter4LP {
     Biquad s[2];
-    void design(double fc, double fs) {
-        s[0] = Biquad::lowpass(fc, fs, 1.0 / (2 * std::cos(kPi / 8)));
-        s[1] = Biquad::lowpass(fc, fs, 1.0 / (2 * std::cos(3 * kPi / 8)));
+    void design(double fc, double fs) {          // coefficients only: filter state is preserved
+        auto set = [](Biquad& d, const Biquad& c) { d.b0 = c.b0; d.b1 = c.b1; d.b2 = c.b2; d.a1 = c.a1; d.a2 = c.a2; };
+        set(s[0], Biquad::lowpass(fc, fs, 1.0 / (2 * std::cos(kPi / 8))));
+        set(s[1], Biquad::lowpass(fc, fs, 1.0 / (2 * std::cos(3 * kPi / 8))));
     }
     void reset() { s[0].reset(); s[1].reset(); }
     double process(double x) { return s[1].process(s[0].process(x)); }

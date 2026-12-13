@@ -3,6 +3,7 @@
 //
 // Contract: every component has
 //   void prepare(double fs, int maxBlock, double character, const SlotConfig&)  // may allocate
+//   void configure(double fs, double character, const SlotConfig&)             // RT-safe, keeps state
 //   void reset()
 //   void process(Block&)                                                       // RT-safe
 //   int latency() const
@@ -31,6 +32,7 @@ struct Block {
 // ===================================================================================== detectors
 struct PeakDetector {
     void prepare(double, int, double, const SlotConfig&) {}
+    void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
     void process(Block& b) {
@@ -42,9 +44,10 @@ struct PeakDetector {
 struct SlopePredictDetector {
     double dec = 0, sl = 0, m = 0, cap = 1;
     double env[2]{}, prevDb[2]{}, dsm[2]{}; bool first = true;
-    void prepare(double fs, int, double, const SlotConfig& c) {
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double, const SlotConfig& c) {
         dec = msCoef(c.get("decay_ms", 2.0), fs); sl = msCoef(c.get("slope_ms", 0.05), fs);
-        m = c.get("horizon_ms", 0.1) * 1e-3 * fs; cap = c.get("cap_db", 1.0); reset();
+        m = c.get("horizon_ms", 0.1) * 1e-3 * fs; cap = c.get("cap_db", 1.0);
     }
     void reset() { for (int c = 0; c < 2; ++c) env[c] = prevDb[c] = dsm[c] = 0; first = true; }
     int latency() const { return 0; }
@@ -74,6 +77,7 @@ inline void applyLink(Block& b, int i, double lam) {
 
 struct DualMonoLink {
     void prepare(double, int, double, const SlotConfig&) {}
+    void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
     void process(Block& b) { for (int i = 0; i < b.n; ++i) applyLink(b, i, 0.0); }
@@ -81,7 +85,8 @@ struct DualMonoLink {
 
 struct FixedLink {
     double amount = 1;
-    void prepare(double, int, double, const SlotConfig& c) { amount = c.get("amount", 1.0); }
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); }
+    void configure(double, double, const SlotConfig& c) { amount = c.get("amount", 1.0); }
     void reset() {}
     int latency() const { return 0; }
     void process(Block& b) { for (int i = 0; i < b.n; ++i) applyLink(b, i, amount); }
@@ -89,9 +94,10 @@ struct FixedLink {
 
 struct CorrelationLink {
     double mn = .5, mx = 1, thr = 0, slope = 1, a = 0, fLR = 0, fLL = 0, fRR = 0;
-    void prepare(double fs, int, double, const SlotConfig& c) {
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double, const SlotConfig& c) {
         mn = c.get("min", 0.5); mx = c.get("max", 1.0); thr = c.get("thr", 0.0); slope = c.get("slope", 1.0);
-        a = msCoef(c.get("avg_ms", 100.0), fs); reset();
+        a = msCoef(c.get("avg_ms", 100.0), fs);
     }
     void reset() { fLR = fLL = fRR = 0; }
     int latency() const { return 0; }
@@ -108,8 +114,9 @@ struct CorrelationLink {
 
 struct MidWeightedLink {
     double mn = .3, mx = 1, a = 0, fM = 0, fS = 0;
-    void prepare(double fs, int, double, const SlotConfig& c) {
-        mn = c.get("min", 0.3); mx = c.get("max", 1.0); a = msCoef(c.get("avg_ms", 5.0), fs); reset();
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double, const SlotConfig& c) {
+        mn = c.get("min", 0.3); mx = c.get("max", 1.0); a = msCoef(c.get("avg_ms", 5.0), fs);
     }
     void reset() { fM = fS = 0; }
     int latency() const { return 0; }
@@ -125,6 +132,7 @@ struct MidWeightedLink {
 // ===================================================================================== windows
 struct NoWindow {
     void prepare(double, int, double, const SlotConfig&) {}
+    void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
     void process(Block& b) { for (int ch = 0; ch < 2; ++ch) std::copy_n(b.link[ch].begin(), b.n, b.hold[ch].begin()); }
@@ -132,10 +140,15 @@ struct NoWindow {
 
 struct FixedWindow {
     SlidingExtreme<true> sm[2]; int64_t W = 1;
+    static constexpr double kMaxMs = 50.0; int cap = 2;
     void prepare(double fs, int, double ch, const SlotConfig& c) {
+        cap = static_cast<int>(kMaxMs * 1e-3 * fs) + 2;
+        for (auto& s : sm) s.prepare(cap);
+        configure(fs, ch, c); reset();
+    }
+    void configure(double fs, double ch, const SlotConfig& c) {
         double ms = c.get("ms", macro(0.5, 15.0, true, ch));
-        W = std::max<int64_t>(1, static_cast<int64_t>(ms * 1e-3 * fs));
-        for (auto& s : sm) s.prepare(static_cast<int>(W) + 1);
+        W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
     }
     void reset() { for (auto& s : sm) s.reset(); }
     int latency() const { return 0; }
@@ -148,16 +161,20 @@ struct LFTrackedWindow {
     Butter4LP lp; SlidingExtreme<true> sm[2];
     double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5;
     double aR = 0, aG = 0, lfMs = 1e-12, bbMs = 1e-12, last = 0, half = 10, w = 0; int64_t since = 0; bool first = true;
+    static constexpr double kMaxMs = 50.0; int cap = 2;
     void prepare(double fs_, int, double ch, const SlotConfig& c) {
+        cap = static_cast<int>(kMaxMs * 1e-3 * fs_) + 2;
+        for (auto& s : sm) s.prepare(cap);
+        configure(fs_, ch, c); reset();
+    }
+    void configure(double fs_, double ch, const SlotConfig& c) {   // RT-safe: coefficients only
         fs = fs_;
         mult = c.get("mult", 1.15); floorMs = c.get("floor_ms", 5.0); maxMs = c.get("max_ms", 20.0);
         minMs = c.get("min_ms", 0.5); presence = c.get("presence", 0.05);
         amount = c.get("amount", macro(0.0, 1.0, false, ch));
         lp.design(c.get("lp_hz", 150.0), fs);
+        maxMs = std::min(maxMs, kMaxMs); minMs = std::min(minMs, kMaxMs);
         aR = std::exp(-1.0 / (0.050 * fs)); aG = msCoef(c.get("glide_ms", 30.0), fs);
-        int cap = static_cast<int>(std::max(maxMs, minMs) * 1e-3 * fs) + 2;
-        for (auto& s : sm) s.prepare(cap);
-        reset();
     }
     void reset() {
         lp.reset(); for (auto& s : sm) s.reset();
@@ -193,7 +210,8 @@ struct LFTrackedWindow {
 // ===================================================================================== releases
 struct OnePoleRelease {
     double a = 0, e[2]{};
-    void prepare(double fs, int, double ch, const SlotConfig& c) { a = msCoef(c.get("release_ms", macro(20, 200, true, ch)), fs); reset(); }
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c; a = msCoef(c.get("release_ms", macro(20, 200, true, ch)), fs); }
     void reset() { e[0] = e[1] = 0; }
     int latency() const { return 0; }
     void process(Block& b) {
@@ -204,10 +222,11 @@ struct OnePoleRelease {
 
 struct DualRelease {
     double aF = 0, aSA = 0, aSR = 0, f[2]{}, s[2]{};
-    void prepare(double fs, int, double ch, const SlotConfig& c) {
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c;
         aF = msCoef(c.get("fast_ms", macro(15, 80, true, ch)), fs);
         aSA = msCoef(c.get("sustain_att_ms", 60.0), fs);
-        aSR = msCoef(c.get("slow_ms", macro(250, 900, true, ch)), fs); reset();
+        aSR = msCoef(c.get("slow_ms", macro(250, 900, true, ch)), fs);
     }
     void reset() { f[0] = f[1] = s[0] = s[1] = 0; }
     int latency() const { return 0; }
@@ -224,10 +243,11 @@ struct DualRelease {
 
 struct CrestRelease {
     double fs = 48000, a = 0, fast = 30, slow = 300, lo = 6, hi = 14, pk = 0, ms = 0, e[2]{};
-    void prepare(double fs_, int, double ch, const SlotConfig& c) {
+    void prepare(double fs_, int, double ch, const SlotConfig& c) { configure(fs_, ch, c); reset(); }
+    void configure(double fs_, double ch, const SlotConfig& c) {   // RT-safe: coefficients only
         fs = fs_; a = msCoef(c.get("rms_ms", 40.0), fs);
         fast = c.get("fast_ms", macro(15, 60, true, ch)); slow = c.get("slow_ms", macro(150, 700, true, ch));
-        lo = c.get("crest_lo_db", 6.0); hi = c.get("crest_hi_db", 14.0); reset();
+        lo = c.get("crest_lo_db", 6.0); hi = c.get("crest_hi_db", 14.0);
     }
     void reset() { pk = ms = e[0] = e[1] = 0; }
     int latency() const { return 0; }
@@ -251,6 +271,7 @@ struct CrestRelease {
 // ===================================================================================== smoothers
 struct NoSmoother {
     void prepare(double, int, double, const SlotConfig&) {}
+    void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
     void process(Block& b) { for (int ch = 0; ch < 2; ++ch) std::copy_n(b.env[ch].begin(), b.n, b.gr[ch].begin()); }
@@ -258,9 +279,10 @@ struct NoSmoother {
 
 struct CascadeSmoother {
     double a = 0, st[2][8]{}; int order = 2;
-    void prepare(double fs, int, double ch, const SlotConfig& c) {
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c;
         a = msCoef(c.get("tau_ms", macro(0.15, 1.2, true, ch)), fs);
-        order = std::clamp(static_cast<int>(c.get("order", 2)), 1, 8); reset();
+        order = std::clamp(static_cast<int>(c.get("order", 2)), 1, 8);
     }
     void reset() { for (auto& r : st) for (auto& v : r) v = 0; }
     int latency() const { return 0; }
@@ -276,12 +298,13 @@ struct CascadeSmoother {
 
 struct SlewJerkSmoother {
     double att = 0, rel = 0, jerk = 0, lead = 1, g[2]{}, v[2]{};
-    void prepare(double fs, int, double ch, const SlotConfig& c) {
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c;
         double spm = fs / 1000.0;
         att = c.get("att_db_per_ms", macro(8.0, 1.5, true, ch)) / spm;
         rel = c.get("rel_db_per_ms", macro(0.4, 0.05, true, ch)) / spm;
         jerk = c.get("jerk_db_per_ms2", macro(40.0, 3.0, true, ch)) / (spm * spm);
-        lead = std::max(1.0, c.get("lead_ms", 0.1) * spm); reset();
+        lead = std::max(1.0, c.get("lead_ms", 0.1) * spm);
     }
     void reset() { g[0] = g[1] = v[0] = v[1] = 0; }
     int latency() const { return 0; }
@@ -300,9 +323,10 @@ struct SlewJerkSmoother {
 template <int Shape>  // 0 raised cosine, 1 smoothstep
 struct ShapedSmoother {
     double inc = 1, aPost = 0, cur[2]{}, start[2]{}, goal[2]{}, ph[2]{1, 1}, post[2]{};
-    void prepare(double fs, int, double ch, const SlotConfig& c) {
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c;
         inc = 1.0 / std::max(1.0, c.get("len_ms", macro(0.3, 3.0, true, ch)) * 1e-3 * fs);
-        aPost = msCoef(c.get("post_ms", 0.2), fs); reset();
+        aPost = msCoef(c.get("post_ms", 0.2), fs);
     }
     void reset() { for (int c = 0; c < 2; ++c) { cur[c] = start[c] = goal[c] = post[c] = 0; ph[c] = 1; } }
     int latency() const { return 0; }
@@ -327,6 +351,7 @@ struct ShapedSmoother {
 // Operates on the stage-1 output in place (float audio pointers via double scratch).
 struct NoTP {
     void prepare(double, int, double, const SlotConfig&) {}
+    void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
     double process(double&, double&, double) { return 0.0; }
@@ -357,6 +382,9 @@ struct LookaheadHannTP {
         smin.prepare(La);
         audio.prepare(tpfir::kDelay + La - 1);
         reset();
+    }
+    void configure(double, double, const SlotConfig& c) {        // RT-safe: guards only (La fixes latency)
+        guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 1.5);
     }
     void reset() {
         std::fill(histL.begin(), histL.end(), 0.0); std::fill(histR.begin(), histR.end(), 0.0);

@@ -84,9 +84,27 @@ public:
         prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
         prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);
         blk_.prepare(maxBlock);
-        inGain_ = std::pow(10.0, cfg.inputGainDb / 20.0);
+        inGain_ = inGainTarget_ = std::pow(10.0, cfg.inputGainDb / 20.0);
+        gainSmooth_ = std::exp(-1.0 / (0.020 * fs));   // 20 ms input-gain glide
         maxGr_ = maxTpGr_ = 0;
     }
+
+    // ---- live parameter changes: RT-safe (no allocation, no state reset) ----
+    void setInputGainDb(double db) { cfg_.inputGainDb = db; inGainTarget_ = std::pow(10.0, db / 20.0); }
+    void setCeilingDb(double db) { cfg_.ceilingDb = db; }                // applied per block (threshold)
+    void setCharacter(double c) {
+        cfg_.character = std::clamp(c, 0.0, 1.0);
+        reconfigure();
+    }
+    // Change one numeric slot parameter, e.g. ("linker", "min", 0.3). Keys must already exist in the
+    // slot's map to stay allocation-free; prime them via Config before prepare() for automation.
+    void setSlotParam(const char* slot, const char* key, double v) {
+        auto* sc = cfg_.slot(slot);
+        auto it = sc->v.find(key);
+        if (it != sc->v.end()) it->second = v;
+        reconfigure();
+    }
+    const Config& config() const { return cfg_; }
 
     int latency() const {
         int l = 0;
@@ -99,7 +117,13 @@ public:
     void process(float* L, float* R, int n) {
         Block& b = blk_;
         b.n = n; b.ceilingDb = cfg_.ceilingDb; b.thrDb = cfg_.ceilingDb - cfg_.headroomDb;
-        for (int i = 0; i < n; ++i) { b.x[0][i] = L[i] * inGain_; b.x[1][i] = R[i] * inGain_; }
+        for (int i = 0; i < n; ++i) {
+            if (inGain_ != inGainTarget_) {
+                inGain_ = inGainTarget_ + (inGain_ - inGainTarget_) * gainSmooth_;
+                if (std::abs(inGain_ - inGainTarget_) < 1e-9) inGain_ = inGainTarget_;
+            }
+            b.x[0][i] = L[i] * inGain_; b.x[1][i] = R[i] * inGain_;
+        }
         std::visit([&](auto& c) { c.process(b); }, det_);
         std::visit([&](auto& c) { c.process(b); }, lnk_);
         std::visit([&](auto& c) { c.process(b); }, win_);
@@ -116,10 +140,18 @@ public:
         }, tp_);
     }
 
+    void resetMeters() { maxGr_ = maxTpGr_ = 0; }
     double maxGr() const { return maxGr_; }
     double maxTpGr() const { return maxTpGr_; }
 
 private:
+    void reconfigure() {
+        double ch = cfg_.character;
+        auto conf = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.configure(fs_, ch, sc); }, var); };
+        conf(det_, cfg_.detector); conf(lnk_, cfg_.linker); conf(win_, cfg_.window);
+        conf(rel_, cfg_.release); conf(smo_, cfg_.smoother); conf(tp_, cfg_.tp);
+    }
+    double inGainTarget_ = 1, gainSmooth_ = 0;
     Config cfg_; double fs_ = 48000; int maxBlock_ = 0; double inGain_ = 1, maxGr_ = 0, maxTpGr_ = 0;
     Block blk_;
     DetectorV det_; LinkerV lnk_; WindowV win_; ReleaseV rel_; SmootherV smo_; TPV tp_;

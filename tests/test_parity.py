@@ -31,7 +31,9 @@ NULL_LIMIT_DB = -100.0
 
 
 def build():
-    if not os.path.exists(BIN):
+    srcs = [os.path.join(dp, f) for dp, _, fs in os.walk(os.path.join(ROOT, "cpp")) for f in fs
+            if f.endswith((".h", ".cpp")) and "build" not in dp]
+    if not os.path.exists(BIN) or max(map(os.path.getmtime, srcs)) > os.path.getmtime(BIN):
         os.makedirs(os.path.dirname(BIN), exist_ok=True)
         subprocess.check_call(["g++", "-std=c++17", "-O2", "-I", os.path.join(ROOT, "cpp", "include"),
                                os.path.join(ROOT, "cpp", "tools", "zl_render.cpp"), "-o", BIN])
