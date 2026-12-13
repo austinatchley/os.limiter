@@ -143,6 +143,11 @@ public:
     void resetMeters() { maxGr_ = maxTpGr_ = 0; }
     double maxGr() const { return maxGr_; }
     double maxTpGr() const { return maxTpGr_; }
+    // last-sample internal state, for UI readouts (0 if the slot does not produce it)
+    double lastLambda() const { return blk_.n ? blk_.lambda[blk_.n - 1] : 0.0; }
+    // stage-1 gain reduction (dB) of the last processed block, per channel
+    const double* grTrace(int ch) const { return blk_.gr[ch & 1].data(); }
+    double lastWindowMs() const { return blk_.n ? blk_.windowMs[blk_.n - 1] : 0.0; }
 
 private:
     void reconfigure() {

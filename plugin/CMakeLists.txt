@@ -32,3 +32,12 @@ target_sources(zl_host_render PRIVATE tools/HostRender.cpp)
 target_compile_definitions(zl_host_render PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 target_link_libraries(zl_host_render PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
   PUBLIC juce::juce_recommended_config_flags)
+
+# Renders the editor, fed by a real audio file, to PNG (docs + visual regression)
+juce_add_console_app(zl_ui_snapshot PRODUCT_NAME "zl_ui_snapshot")
+target_sources(zl_ui_snapshot PRIVATE tools/UiSnapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(zl_ui_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+target_compile_definitions(zl_ui_snapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
+  JucePlugin_Name="ZL Limiter" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(zl_ui_snapshot PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
+  PUBLIC juce::juce_recommended_config_flags)

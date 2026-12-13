@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "zl/Limiter.h"
+#include "zl/Meters.h"
 
 // Engine swap: structural changes (component types) build a fresh, fully prepared zl::Limiter on
 // the message thread and hand it to the audio thread through an atomic pointer. The audio thread
@@ -38,7 +39,20 @@ public:
     void setStateInformation(const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
-    std::atomic<float> meterGrDb{0}, meterTpGrDb{0}, meterOutDb{-100};
+    // Meter feed: audio thread folds peaks in (max-hold), the editor takes and resets them, so no
+    // transient is lost between UI frames regardless of block size.
+    struct PeakAtom {
+        std::atomic<float> v;
+        explicit PeakAtom(float floor) : v(floor), floor_(floor) {}
+        void hold(float x) { float c = v.load(std::memory_order_relaxed); while (x > c && !v.compare_exchange_weak(c, x)) {} }
+        float take() { return v.exchange(floor_); }
+        float floor_;
+    };
+    PeakAtom grDb{0.f}, tpGrDb{0.f}, inDb{-100.f}, outTpDb{-100.f};
+    std::atomic<float> lufsM{-100}, lufsS{-100}, lufsI{-100}, corr{1}, linkLambda{0}, windowMs{0};
+    std::atomic<bool> resetLoudness{false};
+    double sampleRate() const { return fs_; }
+    zl::Config buildConfig() const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
@@ -46,7 +60,6 @@ private:
     void parameterChanged(const juce::String& id, float) override;
     void handleAsyncUpdate() override;            // message thread: rebuild engine
     void timerCallback() override;
-    zl::Config buildConfig() const;
     void applyLiveParams(zl::Limiter&);
 
     std::unique_ptr<zl::Limiter> active_;         // owned by audio thread while playing
@@ -54,6 +67,7 @@ private:
     std::atomic<zl::Limiter*> retired_{nullptr};  // audio -> message
     double fs_ = 48000; int maxBlock_ = 512;
     std::atomic<bool> liveDirty_{true};
+    zl::LoudnessMeter loud_; zl::TruePeakMeter tpMeter_;
     float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000; int lastLink_ = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ZLLimiterProcessor)

@@ -18,11 +18,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout ZLLimiterProcessor::createLa
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
     p.push_back(std::make_unique<AudioParameterFloat>(ParameterID{ids::gain, 1}, "Input", NormalisableRange<float>(-12.f, 24.f, 0.01f), 0.f,
-                                                      AudioParameterFloatAttributes().withLabel("dB")));
+                                                      AudioParameterFloatAttributes().withLabel("dB")
+                                                          .withStringFromValueFunction([](float v, int) { return (v > 0 ? "+" : "") + String(v, 1) + " dB"; })));
     p.push_back(std::make_unique<AudioParameterFloat>(ParameterID{ids::ceiling, 1}, "Ceiling", NormalisableRange<float>(-3.f, 0.f, 0.01f), -0.6f,
-                                                      AudioParameterFloatAttributes().withLabel("dBTP")));
+                                                      AudioParameterFloatAttributes().withLabel("dBTP")
+                                                          .withStringFromValueFunction([](float v, int) { return String(v, 2) + " dBTP"; })));
     p.push_back(std::make_unique<AudioParameterFloat>(ParameterID{ids::character, 1}, "Character", NormalisableRange<float>(0.f, 100.f, 0.1f), 50.f,
-                                                      AudioParameterFloatAttributes().withLabel("%")));
+                                                      AudioParameterFloatAttributes().withLabel("%")
+                                                          .withStringFromValueFunction([](float v, int) { return String(juce::roundToInt(v)) + " %"; })));
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::link, 1}, "Stereo Link", kLink, 0));
     // Development A/B switches (not automatable; changing them rebuilds the engine off-thread)
     auto dev = AudioParameterChoiceAttributes().withAutomatable(false);
@@ -77,7 +80,8 @@ void ZLLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     active_ = std::make_unique<zl::Limiter>();
     active_->prepare(fs_, maxBlock_, buildConfig());
     lastChar_ = -1; lastGain_ = lastCeil_ = -1000; lastLink_ = -1;
-    setLatencySamples(active_->latency());    // identical for every engine variant (TP stage only)
+    setLatencySamples(active_->latency());
+    loud_.prepare(fs_); tpMeter_.reset();    // identical for every engine variant (TP stage only)
 }
 
 void ZLLimiterProcessor::parameterChanged(const juce::String&, float) { triggerAsyncUpdate(); }
@@ -117,12 +121,27 @@ void ZLLimiterProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiB
     const int n = buf.getNumSamples();
     float* L = buf.getWritePointer(0);
     float* R = buf.getNumChannels() > 1 ? buf.getWritePointer(1) : L;
+
+    // input meter: sample peak after the input gain (what the limiter is actually fed)
+    float inPk = buf.getMagnitude(0, n);
+    double sLR = 0, sLL = 0, sRR = 0;
+    for (int i = 0; i < n; ++i) { sLR += L[i] * R[i]; sLL += L[i] * L[i]; sRR += R[i] * R[i]; }
+    inDb.hold(juce::Decibels::gainToDecibels(inPk, -100.f) + lastGain_);
+    if (sLL > 1e-12 && sRR > 1e-12) corr.store(static_cast<float>(sLR / std::sqrt(sLL * sRR)));
+
     for (int s = 0; s < n; s += maxBlock_) active_->process(L + s, R + s, std::min(maxBlock_, n - s));
 
-    meterGrDb.store(static_cast<float>(active_->maxGr()));
-    meterTpGrDb.store(static_cast<float>(active_->maxTpGr()));
-    float pk = buf.getMagnitude(0, n);
-    meterOutDb.store(juce::Decibels::gainToDecibels(pk, -100.f));
+    if (resetLoudness.exchange(false)) { loud_.resetIntegrated(); tpMeter_.resetHold(); }
+    tpMeter_.resetHold();
+    for (int i = 0; i < n; ++i) { loud_.push(L[i], R[i]); tpMeter_.push(L[i], R[i]); }
+    grDb.hold(static_cast<float>(active_->maxGr()));
+    tpGrDb.hold(static_cast<float>(active_->maxTpGr()));
+    outTpDb.hold(static_cast<float>(tpMeter_.heldDb()));
+    lufsM.store(static_cast<float>(loud_.momentary()));
+    lufsS.store(static_cast<float>(loud_.shortTerm()));
+    lufsI.store(static_cast<float>(loud_.integrated()));
+    linkLambda.store(static_cast<float>(active_->lastLambda()));
+    windowMs.store(static_cast<float>(active_->lastWindowMs()));
     active_->resetMeters();
 }
 

@@ -139,7 +139,7 @@ struct NoWindow {
 };
 
 struct FixedWindow {
-    SlidingExtreme<true> sm[2]; int64_t W = 1;
+    SlidingExtreme<true> sm[2]; int64_t W = 1; double wMs = 0;
     static constexpr double kMaxMs = 50.0; int cap = 2;
     void prepare(double fs, int, double ch, const SlotConfig& c) {
         cap = static_cast<int>(kMaxMs * 1e-3 * fs) + 2;
@@ -149,11 +149,15 @@ struct FixedWindow {
     void configure(double fs, double ch, const SlotConfig& c) {
         double ms = c.get("ms", macro(0.5, 15.0, true, ch));
         W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
+        wMs = W * 1000.0 / fs;
     }
     void reset() { for (auto& s : sm) s.reset(); }
     int latency() const { return 0; }
     void process(Block& b) {
-        for (int i = 0; i < b.n; ++i) for (int ch = 0; ch < 2; ++ch) b.hold[ch][i] = sm[ch].push(b.link[ch][i], W);
+        for (int i = 0; i < b.n; ++i) {
+            for (int ch = 0; ch < 2; ++ch) b.hold[ch][i] = sm[ch].push(b.link[ch][i], W);
+            b.windowMs[i] = wMs;
+        }
     }
 };
 

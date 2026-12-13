@@ -1,89 +1,234 @@
 #include "PluginEditor.h"
 
-ZLLimiterEditor::ZLLimiterEditor(ZLLimiterProcessor& p) : AudioProcessorEditor(&p), proc(p) {
-    setupKnob(gain, "input_gain", "INPUT");
-    setupKnob(ceiling, "ceiling", "CEILING");
-    setupKnob(character, "character", "CHARACTER");
-    setupChoice(link, "link", "STEREO LINK");
-    setupChoice(devSmoother, "dev_smoother", "dev: smoother");
-    setupChoice(devRelease, "dev_release", "dev: release");
-    setupChoice(devWindow, "dev_window", "dev: window");
-    setSize(560, 300);
-    startTimerHz(30);
+using namespace ui;
+
+ZLLimiterEditor::Body::Body(ZLLimiterProcessor& p) : proc(p) {
+    auto& st = proc.apvts;
+    gain.attach(st, "input_gain", 0.0, "Input gain into the limiter. Glides over 20 ms, so it can be automated without zipper noise.");
+    gain.slider.getProperties().set("bipolarFrom", 0.0);
+    ceiling.attach(st, "ceiling", -0.6, "Output ceiling in dBTP. Held by a separate 4x-oversampled true-peak stage "
+                                         "(0.5 ms lookahead, Hann-shaped gain), verified against a 16x reference meter.");
+    character.attach(st, "character", 50.0,
+                     "Sets how long the gain is held around low-frequency peaks.\n"
+                     "Left: short hold, fast recovery, more punch.\n"
+                     "Right: the hold tracks the bass wavelength (5-20 ms) so subs are not modulated within a cycle.");
+    for (auto* k : {&gain, &ceiling, &character}) addAndMakeVisible(k);
+
+    link = std::make_unique<KeySelector>(*st.getParameter("link"), juce::StringArray{"AUTO", "DUAL", "FULL"},
+        juce::StringArray{"Correlation-weighted link: the more correlated L and R are, the more the gain is shared "
+                          "(50-100 %). Keeps the centre stable without collapsing wide material.",
+                          "Independent left/right gain. Most transparent on wide material, but the image can move.",
+                          "Fully linked gain: the image never moves, but one side can duck the other."});
+    addAndMakeVisible(*link);
+    addAndMakeVisible(lcd); addAndMakeVisible(history); addAndMakeVisible(scope);
+    lcd.onReset = [this] { proc.resetLoudness.store(true); };
+    for (auto* m : {&mIn, &mGr, &mTp, &mOut}) addAndMakeVisible(m);
+    mIn.ticks = mOut.ticks = {0, -6, -12, -24, -36};
+    mGr.ticks = {0, 3, 6, 9, 12};
+    mTp.ticks = {0, 2, 4, 6};
+    mIn.setTooltip("Input sample peak, after the Input gain.");
+    mGr.setTooltip("Gain reduction of the zero-lookahead stage (peak of both channels).");
+    mTp.setTooltip("Extra gain reduction from the true-peak stage. Ideally near zero: it only catches "
+                   "inter-sample overs the first stage cannot see.");
+    mOut.setTooltip("Output true peak (4x oversampled). The mint tick marks the ceiling.");
+
+    auto dev = [&](juce::ComboBox& c, const char* id, const char* tip) {
+        if (auto* prm = dynamic_cast<juce::AudioParameterChoice*>(st.getParameter(id))) c.addItemList(prm->choices, 1);
+        c.setTooltip(tip);
+        addAndMakeVisible(c);
+        devAtt.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(st, id, c));
+    };
+    dev(devSm, "dev_smoother", "Gain smoother. Cascade 3 has a continuous second derivative (C2): the gain never changes curvature abruptly.");
+    dev(devRel, "dev_release", "Release law. A new engine is built off the audio thread and swapped in without a glitch.");
+    dev(devWin, "dev_window", "Hold window. LF tracked follows the bass half-period; Fixed uses the Character time directly.");
 }
 
-void ZLLimiterEditor::setupKnob(Knob& k, const juce::String& id, const juce::String& name) {
-    k.s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    k.s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 80, 18);
-    k.l.setText(name, juce::dontSendNotification);
-    k.l.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(k.s); addAndMakeVisible(k.l);
-    k.a = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(proc.apvts, id, k.s);
+void ZLLimiterEditor::Body::resized() {
+    const int top = 60, bot = 440;
+    secGain = {18, top, 172, bot - top};
+    secLoud = {206, top, 424, bot - top};
+    secChar = {646, top, 160, 290};
+    secLink = {646, top + 302, 160, bot - top - 302};
+    secMeter = {822, top, 140, bot - top};
+    footer = {18, 452, kW - 36, 52};
+
+    auto inner = [](juce::Rectangle<int> r) { return r.reduced(10).withTrimmedTop(18); };
+    auto g = inner(secGain);
+    gain.setBounds(g.removeFromTop(186));
+    g.removeFromTop(8);
+    ceiling.setBounds(g.removeFromTop(140).reduced(14, 0));
+
+    auto l = inner(secLoud);
+    lcd.setBounds(l.removeFromTop(142));
+    l.removeFromTop(10);
+    history.setBounds(l);
+
+    auto c = inner(secChar);
+    character.setBounds(c.removeFromTop(176));
+    c.removeFromTop(8);
+    scope.setBounds(c.withTrimmedBottom(2));
+    link->setBounds(inner(secLink).withSizeKeepingCentre(140, 36));
+
+    auto m = inner(secMeter).withTrimmedRight(-4);
+    int w = m.getWidth() / 4;
+    for (auto* mm : {&mIn, &mGr, &mTp, &mOut}) mm->setBounds(m.removeFromLeft(w));
+
+    auto f = footer.reduced(16, 0).withTrimmedLeft(110);
+    int cw = 150;
+    for (auto* c : {&devSm, &devRel, &devWin}) { c->setBounds(f.removeFromLeft(cw).withSizeKeepingCentre(cw - 14, 22).translated(0, 7)); f.removeFromLeft(12); }
 }
 
-void ZLLimiterEditor::setupChoice(Choice& c, const juce::String& id, const juce::String& name) {
-    if (auto* prm = dynamic_cast<juce::AudioParameterChoice*>(proc.apvts.getParameter(id)))
-        c.c.addItemList(prm->choices, 1);
-    c.l.setText(name, juce::dontSendNotification);
-    c.l.setFont(juce::FontOptions(11.0f));
-    addAndMakeVisible(c.c); addAndMakeVisible(c.l);
-    c.a = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(proc.apvts, id, c.c);
+static void section(juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& name) {
+    auto r = ri.toFloat();
+    g.setColour(juce::Colours::black.withAlpha(0.35f)); g.fillRoundedRectangle(r.translated(0, 2), 8.f);
+    juce::ColourGradient face(juce::Colour(0xff202328), r.getX(), r.getY(), juce::Colour(0xff191b1f), r.getX(), r.getBottom(), false);
+    g.setGradientFill(face); g.fillRoundedRectangle(r, 8.f);
+    g.setColour(juce::Colours::white.withAlpha(0.05f)); g.drawRoundedRectangle(r.reduced(0.5f), 8.f, 1.f);
+    g.setColour(juce::Colours::white.withAlpha(0.08f)); g.drawHorizontalLine((int)r.getY() + 1, r.getX() + 8, r.getRight() - 8);
+    legend(g, name, r.reduced(12, 8).removeFromTop(12), col::dim, juce::Justification::left, 10.f);
+}
+
+void ZLLimiterEditor::Body::paint(juce::Graphics& g) {
+    using namespace juce;
+    auto r = getLocalBounds().toFloat();
+    // faceplate: brushed-metal-ish vertical gradient with a faint horizontal grain
+    g.setGradientFill(ColourGradient(col::plateHi, 0, 0, col::plateLo, 0, r.getBottom(), false));
+    g.fillAll();
+    Random rnd(7);
+    for (int y = 0; y < kH; y += 2) {
+        g.setColour(Colours::white.withAlpha(0.006f + 0.008f * rnd.nextFloat()));
+        g.drawHorizontalLine(y, 0, (float)kW);
+    }
+
+    // header: mark + name + engine summary
+    auto hdr = Rectangle<float>(18, 12, kW - 36.f, 34);
+    auto mark = hdr.removeFromLeft(34).reduced(2);
+    g.setColour(col::well); g.fillRoundedRectangle(mark, 6.f);
+    g.setColour(col::accentDim); g.drawRoundedRectangle(mark, 6.f, 1.f);
+    Path s;   // the mark: a smoothstep - the shape of a C2 gain transition
+    auto mi = mark.reduced(7);
+    for (int i = 0; i <= 24; ++i) {
+        float t = i / 24.f, y = t * t * t * (t * (t * 6 - 15) + 10);
+        Point<float> pt(mi.getX() + t * mi.getWidth(), mi.getBottom() - y * mi.getHeight());
+        if (i == 0) s.startNewSubPath(pt); else s.lineTo(pt);
+    }
+    g.setColour(col::accent); g.strokePath(s, PathStrokeType(2.f, PathStrokeType::curved, PathStrokeType::rounded));
+    hdr.removeFromLeft(12);
+    g.setColour(col::text); g.setFont(sans(20.f, true).withExtraKerningFactor(0.18f));
+    g.drawText("ZL", hdr.removeFromLeft(36), Justification::centredLeft);
+    g.setColour(col::dim); g.setFont(sans(20.f).withExtraKerningFactor(0.18f));
+    g.drawText("LIMITER", hdr.removeFromLeft(110), Justification::centredLeft);
+    g.setColour(col::faint); g.setFont(sans(11.f));
+    g.drawText("zero-lookahead mastering limiter", hdr.removeFromLeft(220).translated(0, 2), Justification::centredLeft);
+
+    double fs = proc.sampleRate(); int lat = proc.getLatencySamples();
+    StringArray chips{"STAGE 1  0 ms LOOKAHEAD", "STAGE 2  TRUE PEAK 4x",
+                      "LATENCY " + String(lat * 1000.0 / fs, 2) + " ms",
+                      String(fs / 1000.0, 1) + " kHz"};
+    g.setFont(sans(9.5f, true).withExtraKerningFactor(0.08f));
+    for (int i = chips.size(); --i >= 0;) {
+        float w = GlyphArrangement::getStringWidth(g.getCurrentFont(), chips[i]) + 18;
+        auto c = hdr.removeFromRight(w).reduced(0, 7);
+        hdr.removeFromRight(6);
+        g.setColour(col::well); g.fillRoundedRectangle(c, 9.f);
+        g.setColour(col::wellEdge); g.drawRoundedRectangle(c, 9.f, 1.f);
+        g.setColour(i < 2 ? col::accent.withAlpha(0.85f) : col::dim);
+        g.drawText(chips[i], c, Justification::centred);
+    }
+
+    section(g, secGain, "Gain");
+    section(g, secLoud, "Loudness  /  Gain reduction");
+    section(g, secChar, "Character");
+    section(g, secLink, "Stereo link");
+    section(g, secMeter, "Meters");
+
+    // footer ribbon
+    auto f = footer.toFloat();
+    g.setColour(Colours::black.withAlpha(0.25f)); g.fillRoundedRectangle(f, 8.f);
+    g.setColour(Colours::white.withAlpha(0.04f)); g.drawRoundedRectangle(f.reduced(0.5f), 8.f, 1.f);
+    legend(g, "Engine", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedBottom(14), col::dim, Justification::centredLeft, 10.f);
+    g.setColour(col::faint); g.setFont(sans(9.f));
+    g.drawText("component A/B", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedTop(18), Justification::centredLeft);
+    int x = 18 + 16 + 110;
+    for (auto* n : {"Smoother", "Release", "Hold window"}) {
+        legend(g, n, Rectangle<float>((float)x + 7, f.getY() + 5, 140, 12), col::faint, Justification::left, 8.5f);
+        x += 162;
+    }
+    g.setColour(col::faint); g.setFont(mono(10.f));
+    g.drawText("v" JucePlugin_VersionString "  " + String(__DATE__), f.reduced(16, 0), Justification::centredRight);
+}
+
+ZLLimiterEditor::ZLLimiterEditor(ZLLimiterProcessor& p) : AudioProcessorEditor(&p), proc(p), body(p) {
+    addAndMakeVisible(body);
+    setLookAndFeel(&lnf);   // after adding children so slider text boxes are rebuilt by our L&F
+    tips.setLookAndFeel(&lnf);
+    body.setBounds(0, 0, kW, kH);
+    setResizable(true, true);
+    setResizeLimits(kW * 3 / 4, kH * 3 / 4, kW * 2, kH * 2);
+    getConstrainer()->setFixedAspectRatio((double)kW / kH);
+    setSize(kW, kH);
+    startTimerHz(60);
+}
+
+ZLLimiterEditor::~ZLLimiterEditor() { tips.setLookAndFeel(nullptr); setLookAndFeel(nullptr); }
+
+void ZLLimiterEditor::resized() {
+    body.setTransform(juce::AffineTransform::scale((float)getWidth() / kW, (float)getHeight() / kH));
+}
+
+void ZLLimiterEditor::updateResponse() {
+    zl::Config cfg = proc.buildConfig();
+    juce::String key;
+    for (auto* id : {"character", "dev_smoother", "dev_release", "dev_window"})
+        key << proc.apvts.getRawParameterValue(id)->load() << ";";
+    if (key == responseKey) return;
+    responseKey = key;
+
+    const double fs = 48000; const int n = (int)(0.14 * fs), burst = (int)(0.07 * fs), fade = (int)(0.004 * fs);
+    cfg.inputGainDb = 0; cfg.ceilingDb = -0.6;
+    zl::Limiter lim; lim.prepare(fs, n, cfg);
+    std::vector<float> L((size_t)n), R((size_t)n), wave((size_t)n), gr((size_t)n);
+    const double amp = std::pow(10.0, (cfg.ceilingDb + 3.0) / 20.0);
+    for (int i = 0; i < n; ++i) {
+        double env = i >= burst ? 0.0 : std::min({1.0, (double)i / fade, (double)(burst - i) / fade});
+        env = 0.5 - 0.5 * std::cos(juce::MathConstants<double>::pi * env);
+        double v = amp * env * std::sin(2 * juce::MathConstants<double>::pi * 55.0 * i / fs);
+        L[(size_t)i] = R[(size_t)i] = (float)v; wave[(size_t)i] = (float)(v / amp);
+    }
+    lim.process(L.data(), R.data(), n);
+    const double* g = lim.grTrace(0);
+    for (int i = 0; i < n; ++i) gr[(size_t)i] = (float)g[i];
+    body.scope.setData(std::move(wave), std::move(gr), 140.f);
 }
 
 void ZLLimiterEditor::timerCallback() {
-    // peak-hold with ~300 ms decay for readability
-    auto hold = [](float& d, float v, float fall) { d = v > d ? v : d - fall; };
-    hold(grDisp, proc.meterGrDb.load(), 0.15f);
-    hold(tpDisp, proc.meterTpGrDb.load(), 0.15f);
-    outDisp = proc.meterOutDb.load();
-    repaint();   // cheap at this size; keeps latency label current
-}
-
-void ZLLimiterEditor::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff15171a));
-    g.setColour(juce::Colours::white.withAlpha(0.85f));
-    g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
-    g.drawText("ZL LIMITER  -  zero-lookahead", 14, 8, 300, 20, juce::Justification::left);
-    g.setFont(juce::FontOptions(11.0f));
-    g.setColour(juce::Colours::white.withAlpha(0.5f));
-    g.drawText("latency " + juce::String(proc.getLatencySamples()) + " smp", 14, 26, 200, 14, juce::Justification::left);
-
-    // meters: stage-1 GR and TP-stage GR (0..6 dB, top-down), output peak
-    auto area = getLocalBounds().removeFromRight(110).reduced(12, 16);
-    auto bar = [&](juce::Rectangle<int> r, float db, juce::Colour c, const juce::String& lbl) {
-        g.setColour(juce::Colours::black.withAlpha(0.5f)); g.fillRect(r);
-        float h = juce::jlimit(0.f, 1.f, db / 6.f) * r.getHeight();
-        g.setColour(c); g.fillRect(r.withHeight(static_cast<int>(h)));
-        g.setColour(juce::Colours::white.withAlpha(0.7f));
-        g.drawText(lbl, r.withY(r.getBottom() + 2).withHeight(14), juce::Justification::centred);
-        g.drawText(juce::String(db, 1), r.withY(r.getBottom() + 14).withHeight(14), juce::Justification::centred);
+    updateResponse();
+    constexpr float dt = 1.f / 60.f, fallLevel = 24.f * dt, fallGr = 18.f * dt;
+    constexpr int holdFrames = 90;
+    auto ballistic = [](float& disp, float v, float fall) { disp = v > disp ? v : std::max(v, disp - fall); };
+    auto peakHold = [](float& pk, int& hold, float v, float fall) {
+        if (v >= pk) { pk = v; hold = holdFrames; } else if (hold > 0) --hold; else pk -= fall;
     };
-    auto meters = area.withTrimmedBottom(34);
-    int w = meters.getWidth() / 2 - 4;
-    bar(meters.removeFromLeft(w), grDisp, juce::Colour(0xffe0a030), "GR");
-    meters.removeFromLeft(8);
-    bar(meters.removeFromLeft(w), tpDisp, juce::Colour(0xffd04040), "TP");
-}
+    float in = proc.inDb.take(), out = proc.outTpDb.take(), gr = proc.grDb.take(), tp = proc.tpGrDb.take();
+    ballistic(inD, in, fallLevel); ballistic(outD, out, fallLevel);
+    ballistic(grD, gr, fallGr); ballistic(tpD, tp, fallGr);
+    peakHold(inPk, inHold, inD, fallLevel); peakHold(outPk, outHold, outD, fallLevel);
+    peakHold(grPk, grHold, grD, fallGr); peakHold(tpPk, tpHold, tpD, fallGr);
+    if (proc.resetLoudness.load()) outTpMax = -100;
+    outTpMax = std::max(outTpMax, out);
 
-void ZLLimiterEditor::resized() {
-    auto r = getLocalBounds().reduced(12);
-    r.removeFromTop(36);
-    r.removeFromRight(110);
-    auto dev = r.removeFromBottom(44);
-    auto top = r;
-    int kw = top.getWidth() / 4;
-    for (auto* k : {&gain, &ceiling, &character}) {
-        auto c = top.removeFromLeft(kw);
-        k->l.setBounds(c.removeFromTop(18));
-        k->s.setBounds(c.reduced(4));
-    }
-    auto lc = top.removeFromLeft(kw).reduced(4);
-    link.l.setBounds(lc.removeFromTop(18));
-    link.c.setBounds(lc.removeFromTop(26));
-    int dw = dev.getWidth() / 3;
-    for (auto* c : {&devSmoother, &devRelease, &devWindow}) {
-        auto a = dev.removeFromLeft(dw).reduced(3, 0);
-        c->l.setBounds(a.removeFromTop(16));
-        c->c.setBounds(a.removeFromTop(24));
-    }
+    float ceil = proc.apvts.getRawParameterValue("ceiling")->load();
+    corrS += 0.15f * (proc.corr.load() - corrS);
+    lamS += 0.25f * (proc.linkLambda.load() - lamS);
+
+    Readings r;
+    r.lufsM = proc.lufsM.load(); r.lufsS = proc.lufsS.load(); r.lufsI = proc.lufsI.load();
+    r.grNow = grD; r.grPeak = grPk; r.tpGrNow = tpD; r.outTpNow = outD; r.outTpMax = outTpMax; r.inNow = inD;
+    r.ceiling = ceil; r.windowMs = proc.windowMs.load(); r.lambda = lamS; r.corr = corrS;
+    body.lcd.set(r);
+    body.history.push(inD, outD, grD, tpD, ceil);
+    body.mIn.set(inD, inPk);
+    body.mGr.set(grD, grPk);
+    body.mTp.set(tpD, tpPk);
+    body.mOut.set(outD, outPk, ceil);
 }

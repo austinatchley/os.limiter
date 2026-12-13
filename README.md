@@ -38,11 +38,12 @@ zlimiter/            Python reference: core (registry/chain), components, kernel
 presets/             JSON presets (recommended, recommended_dual, punchy, sub_safe, al1_style, classic)
 grids/               benchmark grids
 cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from zlimiter/tpfir.py
-cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders)
+cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders); zl_meter: C++ loudness/TP meter CLI
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
-plugin/              JUCE 8 plugin (VST3/AU/Standalone) + zl_host_render (renders through the real binary)
+plugin/              JUCE 8 plugin (VST3/AU/Standalone), zl_host_render (renders through the real binary),
+                     zl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
 listening/           blind_test.html: blind MUSHRA-style rating + ABX, loudness-matched, CSV export
-tests/               pytest: properties (57), C++ parity (17), plugin parity (10)
+tests/               pytest: properties (57), C++ parity (17), plugin parity (10), meters vs Python (15)
 DESIGN.md            DSP research and rationale; TESTING.md: the full agentic + human test plan
 legacy/              the first single-file prototype (kept for its --compare tool)
 ```
@@ -96,6 +97,22 @@ cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && cmake --build plug
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
 
 Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
+
+## The interface
+
+Every number on the panel is measured, not estimated:
+
+- **LCD**: BS.1770-4 momentary, short-term and gated integrated loudness of the output. The C++ meter matches the Python reference within 0.05 LU. It also shows true-peak max (4x, same interpolator as the TP stage; turns red if it ever exceeds the ceiling) and held gain reduction. The telemetry strip shows the engine's live internal state: the current hold window (ms), the stereo link amount the correlation linker is applying, L/R correlation, and the TP stage's activity. Click the LCD to cycle the main readout; double-click to reset integrated and TP max.
+- **History**: 8 s of output level (input as an outline), stage-1 GR from the top in amber, and the TP stage's extra reduction stacked in coral. Ideally the coral is rare.
+- **Gain response**: the Character panel runs a private copy of the current engine on a 55 Hz burst whenever Character or an engine switch changes, and plots its gain. Low Character shows gain ripple inside each bass cycle; high Character shows one smooth movement. This is the sub-bass window, made visible.
+- **Meters**: input peak (post gain), stage-1 GR, TP-stage GR, output true peak with a ceiling tick. The audio thread folds peaks into atomics and the UI takes and resets them, so no transient is missed between frames.
+- The editor scales freely (75–200 %, fixed aspect) and is entirely vector-drawn. Every control has a tooltip explaining what it does to the signal.
+
+Re-render the screenshot from any audio file (on Linux, run under Xvfb):
+
+```bash
+plugin/build/zl_ui_snapshot_artefacts/Release/zl_ui_snapshot mix.wav docs/plugin_ui.png 8 2 character=50
+```
 
 ## Results so far (synthetic corpus; provisional until run on your mixes)
 

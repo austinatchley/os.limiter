@@ -1,21 +1,48 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "ui/Theme.h"
+#include "ui/Widgets.h"
 
+// Fixed-aspect, freely scalable editor: everything is laid out at a 980x520 design size inside
+// `Body`, which the editor scales with an affine transform.
 class ZLLimiterEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit ZLLimiterEditor(ZLLimiterProcessor&);
-    void paint(juce::Graphics&) override;
+    ~ZLLimiterEditor() override;
+    void paint(juce::Graphics&) override {}
     void resized() override;
 
+    static constexpr int kW = 980, kH = 520;
+    void tick() { timerCallback(); }   // drive meters deterministically (UI snapshot tool)
+
 private:
+    struct Body : juce::Component {
+        explicit Body(ZLLimiterProcessor&);
+        void paint(juce::Graphics&) override;
+        void resized() override;
+        ZLLimiterProcessor& proc;
+        ui::Knob gain{"Input"}, ceiling{"Ceiling"}, character{"", "TRANSIENT", "SUB-SAFE"};
+        std::unique_ptr<ui::KeySelector> link;
+        ui::Lcd lcd; ui::History history; ui::ResponseScope scope;
+        ui::Meter mIn{"In", ui::Meter::Level, -36, 6, ui::col::text.withAlpha(0.75f)},
+                  mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr},
+                  mTp{"TP", ui::Meter::Reduction, 0, 6, ui::col::tp},
+                  mOut{"Out", ui::Meter::Level, -36, 6, ui::col::accent};
+        juce::ComboBox devSm, devRel, devWin;
+        std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> devAtt;
+        juce::Rectangle<int> secGain, secLoud, secChar, secLink, secMeter, footer;
+    };
+
     void timerCallback() override;
-    struct Knob { juce::Slider s; juce::Label l; std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> a; };
-    struct Choice { juce::ComboBox c; juce::Label l; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> a; };
-    void setupKnob(Knob&, const juce::String& id, const juce::String& name);
-    void setupChoice(Choice&, const juce::String& id, const juce::String& name);
+    void updateResponse();   // message thread: run a private engine on a test burst
+    juce::String responseKey;
 
     ZLLimiterProcessor& proc;
-    Knob gain, ceiling, character;
-    Choice link, devSmoother, devRelease, devWindow;
-    float grDisp = 0, tpDisp = 0, outDisp = -100;
+    ui::LookAndFeel lnf;
+    Body body;
+    juce::TooltipWindow tips{this, 600};
+    // meter ballistics (UI side)
+    float inD = -100, outD = -100, grD = 0, tpD = 0, inPk = -100, outPk = -100, grPk = 0, tpPk = 0, outTpMax = -100;
+    int inHold = 0, outHold = 0, grHold = 0, tpHold = 0;
+    float corrS = 1, lamS = 0;
 };
