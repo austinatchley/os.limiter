@@ -112,6 +112,7 @@ def leaderboard(df):
 
 
 def pareto(agg, cols=("lufs_out", "punch", "sub_h3", "gmod_lf")):
+    cols = [c for c in cols if c in agg]
     signs = {c: SCORING[c][0] for c in cols}
     v = np.stack([agg[c].values * signs[c] for c in cols], 1)
     keep = []
@@ -212,6 +213,18 @@ def main():
         f.write(pareto(agg)[cols].round(2).to_markdown())
     print("\nPareto:", list(pareto(agg).index))
     if a.render:
+        from .analysis import lufs_i
+        ref_dir = os.path.join(a.out, "renders", "_reference")
+        in_dir = os.path.join(a.out, "inputs")           # normalised source: feed this to Pro-L 2 etc.
+        os.makedirs(ref_dir, exist_ok=True)
+        os.makedirs(in_dir, exist_ok=True)
+        for name, (x, meta) in items.items():
+            sf.write(os.path.join(in_dir, name + ".wav"), x.astype(np.float32), C.FS, subtype="FLOAT")
+        ref_chain = Chain(cfgs[0][1])
+        for name, (x, meta) in items.items():       # unlimited input at the outputs' loudness
+            tgt = iso[name] if iso and meta["kind"] != "probe" else lufs_i(ref_chain.process(x, C.FS), C.FS)
+            g = 10 ** ((tgt - lufs_i(x, C.FS)) / 20)
+            sf.write(os.path.join(ref_dir, name + ".wav"), (x * g).astype(np.float32), C.FS, subtype="FLOAT")
         top = list(agg.index[: a.render])
         run([c for c in cfgs if c[0] in top], items, render_dir=os.path.join(a.out, "renders"),
             iso_targets=iso)

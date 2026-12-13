@@ -55,7 +55,7 @@ int main() {
                                {"release.type", "crest"}, {"release.type", "one_pole"}, {"detector.type", "slope_predict"},
                                {"window.type", "fixed"}, {"linker.type", "dual_mono"}};
     for (auto& kv : combos) {
-        zl::Config cfg; cfg.set(std::string(kv[0]) + "=" + kv[1]);
+        zl::Config cfg; cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
         // 1) block-size invariance
         std::vector<float> refL, refR;
         { zl::Limiter lim; lim.prepare(48000, 4096, cfg); render(lim, x, 4096, refL, refR); }
@@ -71,7 +71,7 @@ int main() {
         gAllocs = 0; gCount = true;
         for (int b = 0; b < 200; ++b) {
             for (int i = 0; i < 512; ++i) { L[i] = x[2 * ((b * 512 + i) % N)]; R[i] = x[2 * ((b * 512 + i) % N) + 1]; }
-            if (b % 10 == 0) { lim.setCharacter((b % 30) / 30.0); lim.setInputGainDb(b % 7); lim.setCeilingDb(-0.6 - 0.1 * (b % 3)); }
+            if (b % 10 == 0) { lim.setCharacter((b % 30) / 30.0); lim.setInputGainDb(b % 7); lim.setCeilingDb(-0.6 - 0.1 * (b % 3)); lim.setSlotParam("linker", "min", (b % 20) / 20.0); }
             lim.process(L.data(), R.data(), 512);
         }
         gCount = false;

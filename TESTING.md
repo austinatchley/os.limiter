@@ -1,0 +1,185 @@
+# Testing plan
+
+Two tracks run in parallel:
+
+- **Agentic (automated):** proves the limiter does what the maths says.
+- **Human (listening):** decides whether it sounds better.
+
+Both run on **isolated sources** and **real mixes**. Isolated sources expose specific failure modes; mixes show what actually ships.
+
+```
+             ┌────────────── agentic ──────────────┐   ┌──────────── human ────────────┐
+ L0 unit/    L1 property   L2 parity    L3 bench    │   H1 calibrate  H2 blind rate   │
+ contract    invariants    Py⇄C++⇄VST3  metrics/    │   H3 ABX        H4 in-session   │
+                                        Pareto      │   H5 delivery QC                │
+             └──────────── gates every commit ──────┘   └── gates every release ────────┘
+```
+
+---
+
+## A. Agentic tests (run by CI or an agent; no ears required)
+
+### A0. Commands
+
+```bash
+python -m pytest tests -q                       # L1 + L2 (+ plugin parity if built), ~30 s
+cpp/build/zl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
+python -m zlimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
+python -m zlimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
+python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+pluginval --strictness-level 10 --validate-in-process "plugin/build/.../ZL Limiter.vst3"
+```
+
+### A1. L1: Property / invariant tests (`tests/test_properties.py`, 57 cases)
+
+| Invariant | How it's tested | Why it matters |
+|---|---|---|
+| **Ceiling ≤ −0.6 dBTP** on the 4× BS.1770-style meter **and** a 16× continuous-time reference | Pathological edge-case signals: DC, impulses, full-scale square, Nyquist tone, hot noise, hard-pan, antiphase | Delivery compliance. 4× meters can under-read by ~0.6 dB near Nyquist; the 16× reference catches that. |
+| Ceiling holds for **every** stage-1 detector × smoother × release combination (36) | 6 dB over threshold on a mix and a kick | The TP stage must protect any future component. |
+| Ceiling at 44.1, 88.2, 96 and 192 kHz | Noisy LF test signal | The TP FIR is designed for 48k; the HF guard covers the scaled passband. |
+| Below threshold ⇒ bit-transparent | Low-level noise | No hidden colouration. |
+| Character is monotone on sub distortion | 41 Hz H3 at 0, 25, 50, 75 and 100 % | The macro must mean what it says. |
+| Full link ⇒ identical L/R gain; mono in ⇒ mono out | Hard-panned sine, mono signal | Image correctness. |
+| Gain reduction finite, ≥ 0, bounded | Whole synthetic corpus | No NaN/denormal blow-ups. |
+
+### A2. L2: Port parity (`tests/test_parity.py`, `tests/test_plugin.py`, `cpp/tests/test_core.cpp`)
+
+| Check | Pass criterion | Current |
+|---|---|---|
+| C++ engine vs Python reference, 17 component combos × 4 signals, block size 333 | null < −100 dB | **−152 dB** (float32 rounding) |
+| VST3 binary (via `zl_host_render`) vs engine, 10 parameter/engine settings | null < −120 dB | **−157 dB or better** |
+| Block-size invariance (1, 7, 64, 333, 1024 vs 4096) | bit-identical | pass |
+| Heap allocations on the audio thread, including live knob moves | 0 (counted via `operator new`) | 0 |
+| Random automation fuzz (Character + Input every block) | finite, TP ≤ ceiling | −0.77 dBTP |
+| pluginval strictness 10, including editor tests | pass | pass |
+
+**Rule: DSP changes land in Python first, then C++.** Parity must stay < −100 dB, so the benchmark results always describe the shipped code.
+
+### A3. L3: Objective benchmark (`zlimiter/bench.py`)
+
+Every combination is run **at equal loudness** (`--iso`: drive is adjusted per signal until LUFS-I matches the baseline). That way, quality is compared at the loudness you'd actually deliver.
+
+| Metric | Meaning | Better |
+|---|---|---|
+| `drive` | Extra input gain needed to hit the target LUFS (the efficiency cost) | lower |
+| `punch` | Change in the transient-to-body ratio at onsets (0 = preserved) | higher |
+| `gmod_lf` | Energy of the gain signal at 20–250 Hz: sub-riding, causes IMD | lower |
+| `gmod_hf` | Energy of the gain signal above 1 kHz: HF modulation sidebands | lower |
+| `sub_h3`, `sub_imd` | 41 Hz probe: 3rd harmonic, and the 1 kHz−82 Hz sideband | lower |
+| `smpte_imd` | 60 Hz + 7 kHz (4:1): 7 kHz−120 Hz sideband | lower |
+| `image_wander` | Mean \|GR_L − GR_R\| while limiting | lower |
+| `tp_worst`, `tp16_worst` | Ceiling compliance (4×, 16×) | ≤ −0.6 |
+| `latency`, `rt` | Samples; realtime factor | — |
+
+The output is a CSV of every value, a rank-weighted score (any ceiling failure means disqualification), and the Pareto front. Weights live in `SCORING`; change them to match your priorities.
+
+**Corpus.**
+
+| Group | Items | Purpose |
+|---|---|---|
+| Synthetic isolated | kick, bass (41–55 Hz), snare, hats (full-band), vocal (formant + vibrato), wide pad (decorrelated), piano | Each isolates one failure mode: transient shape, sub-riding, HF modulation, image |
+| Synthetic mixes | EDM-style, acoustic-style | Interactions |
+| Probes | 41 Hz + 1 kHz, SMPTE 60 Hz + 7 kHz | Exact distortion numbers |
+| **Real stems** (`--stems`) | Your isolated kick, bass, vocal, overheads, synth bus… | Real failure modes |
+| **Real mixes** (`--corpus`) | 10–20 pre-limiter mixes across genres | Ground truth |
+
+Everything is peak-normalised so peaks sit 2 dB over the ceiling (`--over`). That reproduces your 1.5–2 dB GR workflow. Use `--over 3` to stress-test.
+
+**Real-material set to assemble** (pre-limiter bounces, 24-bit or higher, 30–60 s excerpts of the densest section):
+
+- **Genres:** EDM/techno (sub + kick), hip-hop (808 slides), rock (dense guitars, cymbals), acoustic/jazz (dynamic, transient piano/drums), pop vocal-forward, orchestral or cinematic (wide, low crest).
+- **Known-hard cases:** a long 808 glide, sustained 30–40 Hz sine bass, hard-panned drums, mono-incompatible wide synths, sibilant vocals, bright cymbal wash, and a track you previously had trouble limiting.
+- **Stems for the same songs** where you have them, so an issue heard in the mix can be isolated.
+- Optional public research set: MUSDB18-HQ (mixes plus vocals/drums/bass/other stems; non-commercial research licence). It's on Hugging Face, but this cloud session's network blocks its CDN, so fetch it on your machine.
+
+### A4. Agentic optimisation loop
+
+An agent (or a scheduled job) can iterate safely like this:
+
+1. Propose one change: a new component variant (`@register`) or a parameter.
+2. Run L1 and L2. Any failure ⇒ reject.
+3. Run `bench ofat` with `--iso` on the full corpus, including real material.
+4. Accept only if the change is **Pareto-improving** over the current recommended preset and no metric regresses beyond a noise threshold (±0.05 LU, ±1 dB on distortion metrics).
+5. Port to C++, then re-run parity, `zl_tests` and pluginval.
+6. Render the candidate plus the incumbent for human round **H2**. **No change ships on metrics alone.**
+
+---
+
+## B. Human-driven tests (your ears; release gate)
+
+### B0. Setup (once per session)
+
+- Calibrated monitoring, fixed level (e.g. 79–83 dB SPL C-weighted for pink noise at −20 dBFS RMS). Don't touch the volume during a round.
+- Use `listening/blind_test.html` (open in Chrome; pick the `renders` folder). It plays all variants in sync, loudness-matched, shuffled behind letters, and exports a CSV.
+- Generate material: `python -m zlimiter.bench preset presets/*.json --iso --render 6 --corpus ... --stems ...`. This writes `bench_out/renders/<variant>/<clip>.wav` plus a `_reference` folder (unlimited input at the same loudness).
+- **Add Pro-L 2:** render the same clips through Pro-L 2, with:
+  - the same ceiling (−0.6, TP on) and the same output LUFS;
+  - style Transparent/Modern, plus one Aggressive/Safe pass;
+  - output saved as `renders/prol2_<style>/<clip>.wav`;
+  - the bench's normalised inputs as the source (`--render` writes them to `bench_out/inputs/`; keep them out of `renders/`). For sample-accurate nulls as well, align with `python legacy/zl_limiter_v1.py --compare`.
+
+### B1. H1: Calibration and sanity (5 min)
+
+- Listen to `_reference` vs `recommended` on 2 clips, sighted. Confirm levels sound matched and that nothing is grossly wrong.
+- Listen to the `classic` preset on the sub probe. You should clearly hear sub distortion; this confirms the setup is revealing.
+
+### B2. H2: Blind rating, MUSHRA-style (main test, ~30 min per round)
+
+- **Variants per trial:**
+  - hidden reference (`_reference`);
+  - anchor (`classic`);
+  - 2–4 candidates (e.g. recommended, recommended_dual, punchy, sub_safe);
+  - Pro-L 2.
+- **Criteria (0–100):** Overall; Punch/transients; Low-end integrity; Stereo image; Distortion.
+- **Clips:**
+  - Round A, isolated: kick, bass/808, vocal, cymbals, piano, wide pad.
+  - Round B, mixes: 8–12 real mixes.
+- **Rules:**
+  - ≤ 25 s loops on the densest passage;
+  - rate every variant before moving on;
+  - post-screen: discard a session where the hidden reference scores < 90 on more than 15 % of trials.
+- **Analysis:** per criterion, the median and 95 % CI per variant (bootstrap). A candidate "wins" if its CI is above the incumbent's on Overall and below it on no criterion.
+
+### B3. H3: ABX (to confirm a difference is real)
+
+- Use this whenever H2 shows a small preference, or before adopting any change found by the agent loop.
+- Use 12–16 trials per pair. p < 0.05 (≥ 10/12 or ≥ 12/16 correct) counts as audible. The tool computes the binomial p.
+- Do it on the clip where the difference was heard, and on a mix.
+
+### B4. H4: In-session usability (the plugin, in your DAW)
+
+Mastering 3 real projects end to end with the plugin. Checklist:
+
+- [ ] Is Character's 0→100 sweep perceptually even? Is 50 a sensible default?
+- [ ] Do Auto/Dual/Full link behave as expected on wide material? Is image wander audible?
+- [ ] Is automating Input/Character click-free?
+- [ ] Do the dev switches (smoother/release/window) cause only one small discontinuity when changed (an engine rebuild)?
+- [ ] Is latency reported correctly (null against a bypassed duplicate track, with PDC on)?
+- [ ] CPU per instance at 44.1/48/96 kHz, buffer 32–2048.
+- [ ] Do state recall, bypass and offline bounce match the realtime bounce (null)?
+
+### B5. H5: Delivery QC
+
+Bounce 3 masters and check them with **an independent meter**, not this code:
+
+- true peak ≤ −0.6 dBTP on a BS.1770 meter (e.g. a DAW's own meter, or iZotope Insight/RX);
+- integrated LUFS within your target;
+- encode to AAC 256 / MP3 320 / Opus, re-measure TP after decode, and note the margin.
+
+---
+
+## C. Acceptance criteria for v1.0
+
+| Area | Gate |
+|---|---|
+| Ceiling | 0 overs in L1/L3 at drives of +1 to +12 dB; independent-meter QC passes on 3 masters plus codec round-trips |
+| Port | Parity < −100 dB (engine) / < −120 dB (plugin); 0 audio-thread allocations; pluginval 10 passes |
+| Sound | In H2 on real mixes: recommended ≥ Pro-L 2 (Transparent) on Overall, with no criterion significantly worse; low-end integrity better on sub-heavy clips |
+| Usability | H4 checklist complete; Character feels even |
+
+## D. Known open items
+
+1. The TP interpolator is designed for a 48 kHz base rate. At 44.1 kHz its flat passband ends at ~19.8 kHz, and the HF guard compensates. A per-rate FIR table would be cleaner.
+2. The dual release has not shown value on 6–8 s synthetic clips. Judge it on full-length real mixes (`recommended_dual`).
+3. `slope_predict` costs ~2 dB of drive at equal loudness; it needs tuning before it can compete.
+4. The synthetic corpus can't replace real material. **Treat the current rankings as provisional until A3 has been run with your mixes and stems.**

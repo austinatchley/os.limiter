@@ -1,5 +1,12 @@
 # Zero-Lookahead Mastering Limiter — DSP Research, Prototype Notes & JUCE Plan
 
+> **Status (component rewrite):** this document is the original research write-up. Since then:
+> - The prototype is now the component framework in `zlimiter/`, with a bit-exact C++ engine (`cpp/`) and a JUCE plugin (`plugin/`). See README.md.
+> - The strict TP stage now uses a **96-tap equiripple** 4x detector (flat to 21.5 kHz; the 48/64-tap designs under-read near-Nyquist peaks) plus an **HF-adaptive guard** (up to 1.5 dB extra margin in proportion to energy above 19 kHz). Total latency is 35 samples (0.73 ms) at 48 kHz.
+> - The benchmark picked a **one-pole release + 3-pole cascade** as the recommended default (§1.1 and §1.2 still describe the alternatives).
+> - TESTING.md holds the full agentic and human test plan.
+
+
 Companion to `zl_limiter.py`. Scope: 1.5–2 dB GR, -7 to -12 LUFS, -0.6 dBTP ceiling.
 
 ---

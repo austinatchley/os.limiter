@@ -1,0 +1,118 @@
+# ZL Limiter: zero-lookahead mastering limiter (prototype)
+
+A component-based mastering limiter. Python is the reference used to validate the DSP; the C++ engine and the JUCE plugin are **bit-exact ports** of it (nulls of −150 dB or deeper).
+
+![plugin](docs/plugin_ui.png)
+
+## The idea in one diagram
+
+```
+in ─► Input ─► [detector] → [linker] → [window] → [release] → [smoother] ──► × g1 ─► [TP stage] ─► out
+               stage 1: zero lookahead, smooth (C¹/C²) gain, sub-safe hold     stage 2: 0.73 ms, sidechain-only 4x,
+                                                                               HF-adaptive guard, strict ceiling
+```
+
+Every `[slot]` holds a swappable component:
+
+| Slot | Variants (★ = recommended) |
+|---|---|
+| detector | ★`peak`, `slope_predict`, `true_peak` (Python only) |
+| linker | ★`correlation` (AL-1-style thr/min/max/slope), `dual_mono`, `fixed`, `mid_weighted` |
+| window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note` (Python only), `none` |
+| release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
+| smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
+| tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (Python, for comparison) |
+
+`python -m zlimiter.bench list` prints them all with one-line descriptions.
+
+**Adding a variant:**
+
+1. Write a class in `zlimiter/components.py` decorated with `@register(slot, name)`. It's then available to presets, the CLI and the benchmark.
+2. Benchmark it.
+3. If it earns its place, port it to `cpp/include/zl/Components.h` and add it to the slot's `std::variant` in `Limiter.h`. `tests/test_parity.py` will tell you when the port is exact.
+
+## Layout
+
+```
+zlimiter/            Python reference: core (registry/chain), components, kernels (numba), analysis, corpus, bench
+presets/             JSON presets (recommended, recommended_dual, punchy, sub_safe, al1_style, classic)
+grids/               benchmark grids
+cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from zlimiter/tpfir.py
+cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders)
+cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
+plugin/              JUCE 8 plugin (VST3/AU/Standalone) + zl_host_render (renders through the real binary)
+listening/           blind_test.html: blind MUSHRA-style rating + ABX, loudness-matched, CSV export
+tests/               pytest: properties (57), C++ parity (17), plugin parity (10)
+DESIGN.md            DSP research and rationale; TESTING.md: the full agentic + human test plan
+legacy/              the first single-file prototype (kept for its --compare tool)
+```
+
+## Quick start (on your machine)
+
+```bash
+pip install numpy scipy soundfile numba pandas tabulate pytest
+```
+
+```bash
+python -m zlimiter mix.wav out.wav --preset presets/recommended.json --gain 2 --null removed.wav --gr gr.wav
+```
+
+```bash
+python -m zlimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
+```
+
+Benchmark your own material at equal loudness and render for blind listening:
+
+```bash
+python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+```
+
+Then open `listening/blind_test.html` in Chrome and pick `bench_out/renders`. Drop Pro-L 2 renders into `bench_out/renders/prol2/` with the same file names; render them from the sources in `bench_out/inputs/`.
+
+Build and test the C++ engine:
+
+```bash
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j && cpp/build/zl_tests
+```
+
+```bash
+python -m pytest tests -q
+```
+
+Build the plugin. JUCE is fetched automatically, or pass `-DJUCE_DIR=...`. On macOS this produces AU, VST3 and Standalone:
+
+```bash
+cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && cmake --build plugin/build -j
+```
+
+## Plugin controls
+
+| Control | Mapping |
+|---|---|
+| Input | −12…+24 dB, 20 ms glide |
+| Ceiling | −3…0 dBTP (default −0.6). The stage-1 threshold sits 0.3 dB below it |
+| Character | 0–100 %. Moves the hold window from 0.5 ms to the wavelength-tracked value (5–20 ms), release 20→200 ms, smoother τ 0.15→1.2 ms |
+| Stereo Link | Auto (correlation, 50–100 %), Dual Mono, Full |
+| dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
+
+Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
+
+## Results so far (synthetic corpus; provisional until run on your mixes)
+
+These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. All 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference.
+
+| preset | drive | punch | sub H3 (41 Hz) | sub IMD | SMPTE IMD | image wander |
+|---|---|---|---|---|---|---|
+| **recommended** | −0.05 dB | −0.17 | −55.5 dB | −67.5 dB | −66.5 dB | 0.08 dB |
+| sub_safe | +4.30 dB | +0.57 | −102.8 dB | −104.5 dB | −109.6 dB | 0.07 dB |
+| al1_style | 0.00 dB | −0.21 | −59.5 dB | −49.5 dB | −87.7 dB | 0.31 dB |
+| classic | −0.12 dB | −0.21 | −40.5 dB | −36.5 dB | −46.5 dB | 0.00 dB |
+| recommended_dual | +0.04 dB | −0.23 | −53.3 dB | −63.4 dB | −62.8 dB | 0.04 dB |
+| punchy | −0.28 dB | −0.31 | −39.3 dB | −32.0 dB | −45.4 dB | 0.07 dB |
+
+Main findings:
+
+1. **Character is the real trade-off.** The hold length trades loudness efficiency for sub cleanliness. Going from 0 to 100 drops 41 Hz H3 from about −31 dB to below −95 dB, but costs 2.5–4.5 dB of drive at equal loudness.
+2. A **3-pole critically damped smoother** beats 2-pole, smoothstep, raised-cosine and slew/jerk on modulation and IMD.
+3. **Wavelength-tracked windows** beat fixed or note-based windows by about 11–15 dB on sub H3 at the same Character.
+4. A strict TP ceiling is impossible with zero total latency. The 0.73 ms TP-only stage achieves it while stage 1 stays zero-lookahead. 4× detection alone under-reads near Nyquist, which the HF-adaptive guard fixes. It costs nothing measurable on normal mixes.

@@ -36,7 +36,7 @@ void ZLLimiterEditor::timerCallback() {
     hold(grDisp, proc.meterGrDb.load(), 0.15f);
     hold(tpDisp, proc.meterTpGrDb.load(), 0.15f);
     outDisp = proc.meterOutDb.load();
-    repaint(getLocalBounds().removeFromRight(110));
+    repaint();   // cheap at this size; keeps latency label current
 }
 
 void ZLLimiterEditor::paint(juce::Graphics& g) {

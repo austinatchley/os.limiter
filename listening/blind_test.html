@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ZL Limiter - blind listening test</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --fg:#e8e8ea; --mute:#9aa0aa; --acc:#e0a030; --sel:#3a6ff0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:14px 20px; border-bottom:1px solid #2a2e36; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0 12px 0 0; }
+  main { padding:16px 20px; max-width:1100px; }
+  .panel { background:var(--panel); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  button, select, input[type=file] { font:inherit; color:var(--fg); background:#2a2e36; border:1px solid #3a3f49; border-radius:6px; padding:6px 12px; cursor:pointer; }
+  button:hover { border-color:#5a606c; }
+  button.sel { background:var(--sel); border-color:var(--sel); }
+  button.big { font-size:18px; min-width:64px; padding:10px 16px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .muted { color:var(--mute); }
+  table { border-collapse:collapse; width:100%; }
+  td, th { padding:4px 6px; text-align:left; border-bottom:1px solid #2a2e36; }
+  input[type=range] { width:140px; accent-color:var(--acc); }
+  .kbd { font-family:ui-monospace, monospace; background:#2a2e36; border-radius:4px; padding:1px 5px; }
+  #status { color:var(--acc); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Blind listening test</h1>
+  <label>Renders folder <input type="file" id="folder" webkitdirectory directory multiple></label>
+  <select id="mode"><option value="rate">Rate (MUSHRA-style)</option><option value="abx">ABX</option></select>
+  <span id="status" class="muted">Pick bench_out/renders (one sub-folder per variant, same file names inside).</span>
+</header>
+<main>
+  <div class="panel muted" id="help">
+    <b>How it works.</b> Each sub-folder is a variant (a preset, Pro-L 2, the loudness-matched
+    <i>_reference</i>...). Files with the same name across folders are one trial. Variants are shuffled
+    behind letters and loudness-matched (integrated RMS, K-weighting-free) so you judge sound, not level.
+    All variants play in sync; switching is instant and keeps position.
+    Keys: <span class="kbd">1-9</span> switch, <span class="kbd">space</span> play/stop,
+    <span class="kbd">←/→</span> previous/next trial. Output is attenuated 6 dB for headroom; set your
+    monitor level once and leave it.
+  </div>
+  <div id="app"></div>
+</main>
+<script>
+const CRITERIA = ["Overall", "Punch / transients", "Low-end integrity", "Stereo image", "Distortion (100 = none)"];
+const ctx = new (window.AudioContext || window.webkitAudioContext)();
+let variants = [], trials = [], ti = 0, playing = null, current = 0, results = {}, abxLog = [];
+const $ = (s) => document.querySelector(s);
+
+$("#folder").addEventListener("change", async (e) => {
+  const files = [...e.target.files].filter(f => /\.(wav|flac|aiff?)$/i.test(f.name));
+  const byVar = {};
+  for (const f of files) {
+    const parts = f.webkitRelativePath.split("/");
+    if (parts.length < 3) continue;
+    const v = parts[parts.length - 2];
+    (byVar[v] ||= {})[f.name] = f;
+  }
+  variants = Object.keys(byVar).sort();
+  const names = Object.keys(byVar[variants[0]] || {}).filter(n => variants.every(v => byVar[v][n])).sort();
+  trials = names.map(n => ({ name: n, files: variants.map(v => byVar[v][n]), order: shuffle(variants.map((_, i) => i)) }));
+  $("#status").textContent = `${variants.length} variants x ${trials.length} trials. Decoding first trial...`;
+  ti = 0; await loadTrial();
+});
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+async function decode(file) { return ctx.decodeAudioData(await file.arrayBuffer()); }
+function rms(buf) {
+  let s = 0, n = 0;
+  for (let c = 0; c < buf.numberOfChannels; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i += 4) { s += d[i] * d[i]; n++; } }
+  return Math.sqrt(s / Math.max(n, 1));
+}
+
+async function loadTrial() {
+  stop();
+  const t = trials[ti];
+  if (!t.buffers) {
+    t.buffers = await Promise.all(t.files.map(decode));
+    const r = t.buffers.map(rms), ref = Math.min(...r);
+    t.match = r.map(x => ref / Math.max(x, 1e-9));
+    if ($("#mode").value === "abx") t.abx = { a: 0, b: 1, x: Math.random() < 0.5 ? 0 : 1, guesses: [] };
+  }
+  current = 0; render();
+  $("#status").textContent = `Trial ${ti + 1}/${trials.length}`;
+}
+
+function play() {
+  stop();
+  const t = trials[ti], start = ctx.currentTime + 0.05;
+  playing = t.buffers.map((b, i) => {
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = b; src.loop = true;
+    g.gain.value = 0;
+    src.connect(g).connect(ctx.destination); src.start(start);
+    return { src, g, i };
+  });
+  select(current);
+}
+function stop() { if (playing) { playing.forEach(p => p.src.stop()); playing = null; } }
+function select(k) {
+  current = k;
+  if (playing) {
+    const t = trials[ti], idx = slotToIndex(k), now = ctx.currentTime;
+    playing.forEach(p => { p.g.gain.cancelScheduledValues(now); p.g.gain.setTargetAtTime(p.i === idx ? 0.5 * t.match[p.i] : 0, now, 0.004); });
+  }
+  document.querySelectorAll("[data-slot]").forEach(b => b.classList.toggle("sel", +b.dataset.slot === k));
+}
+function slotToIndex(k) {
+  const t = trials[ti];
+  if ($("#mode").value === "abx") { const m = t.abx; return k === 0 ? m.a : k === 1 ? m.b : (m.x === 0 ? m.a : m.b); }
+  return t.order[k];
+}
+
+function render() {
+  const t = trials[ti], app = $("#app"), abx = $("#mode").value === "abx";
+  const letters = abx ? ["A", "B", "X"] : t.order.map((_, k) => String.fromCharCode(65 + k));
+  let h = `<div class="panel"><div class="row"><b>${t.name}</b>
+     <button id="prev">&larr;</button><button id="play">Play / Stop</button><button id="next">&rarr;</button>
+     <span class="muted">trial ${ti + 1} of ${trials.length}</span></div><div class="row">`;
+  letters.forEach((L, k) => h += `<button class="big" data-slot="${k}">${L}</button>`);
+  h += `</div></div>`;
+  if (abx) {
+    h += `<div class="panel"><div class="row">Compare
+      <select id="va">${variants.map((v, i) => `<option ${i === t.abx.a ? "selected" : ""} value="${i}">${v}</option>`).join("")}</select> vs
+      <select id="vb">${variants.map((v, i) => `<option ${i === t.abx.b ? "selected" : ""} value="${i}">${v}</option>`).join("")}</select>
+      (ABX hides only X; pick the two variants you want to prove you can tell apart)</div>
+      <div class="row">X is: <button id="gA">A</button><button id="gB">B</button>
+      <span class="muted" id="abxScore">${abxSummary(t)}</span></div></div>`;
+  } else {
+    h += `<div class="panel"><table><tr><th></th>${CRITERIA.map(c => `<th>${c}</th>`).join("")}</tr>`;
+    letters.forEach((L, k) => {
+      const vi = t.order[k];
+      h += `<tr><td><b>${L}</b></td>` + CRITERIA.map((c, ci) => {
+        const val = results[t.name]?.[vi]?.[ci] ?? 50;
+        return `<td><input type="range" min="0" max="100" value="${val}" data-v="${vi}" data-c="${ci}"></td>`;
+      }).join("") + `</tr>`;
+    });
+    h += `</table><div class="row"><button id="export">Export results CSV (reveals key)</button>
+      <span class="muted">Tip: include a hidden reference (_reference folder) and a deliberately bad anchor (e.g. classic) to calibrate.</span></div></div>`;
+  }
+  app.innerHTML = h;
+  document.querySelectorAll("[data-slot]").forEach(b => b.onclick = () => select(+b.dataset.slot));
+  $("#play").onclick = () => playing ? stop() : play();
+  $("#prev").onclick = () => { if (ti > 0) { ti--; loadTrial(); } };
+  $("#next").onclick = () => { if (ti < trials.length - 1) { ti++; loadTrial(); } };
+  document.querySelectorAll("input[type=range]").forEach(r => r.oninput = () => {
+    ((results[t.name] ||= {})[r.dataset.v] ||= [50, 50, 50, 50, 50])[r.dataset.c] = +r.value;
+  });
+  if (abx) {
+    $("#va").onchange = (e) => { t.abx.a = +e.target.value; newX(t); };
+    $("#vb").onchange = (e) => { t.abx.b = +e.target.value; newX(t); };
+    $("#gA").onclick = () => guess(t, 0); $("#gB").onclick = () => guess(t, 1);
+  } else $("#export").onclick = exportCsv;
+  select(current);
+}
+
+function newX(t) { t.abx.x = Math.random() < 0.5 ? 0 : 1; t.abx.guesses = []; render(); }
+function guess(t, g) {
+  const ok = g === t.abx.x;
+  t.abx.guesses.push(ok);
+  abxLog.push({ trial: t.name, a: variants[t.abx.a], b: variants[t.abx.b], correct: ok });
+  t.abx.x = Math.random() < 0.5 ? 0 : 1;
+  const was = playing; render(); if (was) play();
+}
+function binomP(k, n) { // one-sided P(X >= k | p = 0.5)
+  let p = 0; for (let i = k; i <= n; i++) p += comb(n, i); return p / 2 ** n;
+}
+function comb(n, k) { let r = 1; for (let i = 1; i <= k; i++) r = r * (n - k + i) / i; return r; }
+function abxSummary(t) {
+  const g = t.abx.guesses, k = g.filter(Boolean).length, n = g.length;
+  return n ? `${k}/${n} correct, p = ${binomP(k, n).toFixed(3)} ${n >= 10 && binomP(k, n) < 0.05 ? "- audible difference" : ""}` : "no trials yet (aim for 12-16)";
+}
+
+function exportCsv() {
+  let csv = "trial,variant," + CRITERIA.map(c => `"${c}"`).join(",") + "\n";
+  for (const t of trials) for (const [vi, scores] of Object.entries(results[t.name] || {}))
+    csv += `${t.name},${variants[vi]},${scores.join(",")}\n`;
+  for (const a of abxLog) csv += `ABX:${a.trial},${a.a} vs ${a.b},${a.correct ? 1 : 0}\n`;
+  const blob = new Blob([csv], { type: "text/csv" }), a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `listening_${new Date().toISOString().slice(0, 16)}.csv`; a.click();
+}
+
+$("#mode").onchange = () => { trials.forEach(t => delete t.buffers); if (trials.length) loadTrial(); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT" || !trials.length) return;
+  if (e.key === " ") { e.preventDefault(); playing ? stop() : play(); }
+  else if (/^[1-9]$/.test(e.key)) select(Math.min(+e.key - 1, document.querySelectorAll("[data-slot]").length - 1));
+  else if (e.key === "ArrowRight" && ti < trials.length - 1) { ti++; loadTrial(); }
+  else if (e.key === "ArrowLeft" && ti > 0) { ti--; loadTrial(); }
+});
+</script>
+</body>
+</html>
