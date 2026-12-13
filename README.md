@@ -86,6 +86,30 @@ Build the plugin. JUCE is fetched automatically, or pass `-DJUCE_DIR=...`. On ma
 cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && cmake --build plugin/build -j
 ```
 
+## Windows (with WSL)
+
+WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 and Ozone can't load it. The rule:
+
+- **Build the plugin and `zl_host_render` natively on Windows.** Either download them ready-built (GitHub → Actions → latest `build` run → `os-limiter-windows` artifact), or build with Visual Studio 2022 (Desktop C++ workload) and CMake:
+
+  ```bash
+  cmake -S plugin -B plugin/build
+  ```
+
+  ```bash
+  cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_plugin_selftest
+  ```
+
+  Copy `plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3` into `C:\Program Files\Common Files\VST3`.
+- **Python can run in WSL or in Windows.** From WSL, the shootout calls the Windows `zl_host_render.exe` and converts every path for it. Keep the repo on the Windows drive (for example `C:\dev\os.limiter`, which is `/mnt/c/dev/os.limiter` in WSL) so both sides see the same files.
+- Use `shootouts/mastering_shootout_windows.json`. Its plugin paths are the standard `C:\Program Files\Common Files\VST3\...` locations; confirm them and the parameter names with:
+
+  ```bash
+  ./plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe "C:\Program Files\Common Files\VST3\FabFilter Pro-L 2.vst3" --list-params
+  ```
+
+- In WSL, the Python tests that compile C++ (`test_parity`, `test_meters`) use the Linux toolchain as usual, so `pytest` works there.
+
 ## Plugin controls
 
 | Control | Mapping |

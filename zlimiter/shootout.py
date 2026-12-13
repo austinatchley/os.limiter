@@ -6,6 +6,10 @@ black-box from input/output only. Renders land in the layout listening/blind_tes
 
     python -m zlimiter.shootout shootout.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
 
+Windows: build zl_host_render natively (Visual Studio) so it can load Windows VST3s; run this script
+from Windows Python or from WSL (a Windows .exe host gets its paths translated automatically).
+Plugin paths in the config may be Windows ("C:\\Program Files\\Common Files\\VST3\\...") or /mnt/c/....
+
 shootout.json (run `zl_host_render <plugin> --list-params` to find parameter names):
 {
   "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render",
@@ -67,11 +71,36 @@ def safe_dir(name):
     return "".join(ch if ch.isalnum() or ch in "-_.=," else "_" for ch in name)
 
 
+IN_WSL = "microsoft" in open("/proc/version").read().lower() if os.path.exists("/proc/version") else False
+
+
+def _wslpath(p, flag):
+    return subprocess.run(["wslpath", flag, p], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def resolve_host(host):
+    """Find the host binary: as given, with .exe (Windows build), or a Windows path from WSL."""
+    if IN_WSL and len(host) > 2 and host[1] == ":":
+        host = _wslpath(host, "-u")
+    for h in (host, host + ".exe"):
+        if os.path.isfile(h):
+            return os.path.abspath(h)
+    raise FileNotFoundError(f"host not found: {host} (build zl_host_render, see README)")
+
+
+def host_path(host, p):
+    """Under WSL a Windows .exe host needs Windows paths: /mnt/c/x -> C:\\x, /tmp/x -> \\\\wsl.localhost\\..."""
+    if IN_WSL and host.lower().endswith(".exe") and not (len(p) > 1 and p[1] == ":"):
+        return _wslpath(os.path.abspath(p), "-w")   # absolute: a UNC cwd is not inherited by .exe
+    return p
+
+
 def render(host, plugin, x, fs, params):
     with tempfile.TemporaryDirectory() as d:
         i, o = os.path.join(d, "in.wav"), os.path.join(d, "out.wav")
         sf.write(i, x.astype(np.float32), fs, subtype="FLOAT")
-        args = [host, plugin, i, o] + [f"{k}={v}" for k, v in params.items()]
+        args = [host, host_path(host, plugin), host_path(host, i), host_path(host, o)] + \
+               [f"{k}={v}" for k, v in params.items()]
         r = subprocess.run(args, capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(f"{' '.join(args)}\n{r.stderr}")
@@ -130,7 +159,7 @@ def main():
     cfg = json.load(open(a.config))
     if a.only:
         cfg["contenders"] = {k: v for k, v in expand(cfg["contenders"]).items() if any(o in k for o in a.only)}
-    host = cfg.get("host", "plugin/build/zl_host_render_artefacts/Release/zl_host_render")
+    host = resolve_host(cfg.get("host", "plugin/build/zl_host_render_artefacts/Release/zl_host_render"))
 
     if a.corpus:
         items = C.load_files([os.path.expanduser(p) for p in a.corpus], kind="real")

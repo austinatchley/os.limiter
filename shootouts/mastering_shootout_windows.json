@@ -1,0 +1,24 @@
+{
+  "_comment": "Windows paths (works from Windows Python or WSL). Confirm names with: zl_host_render.exe '<plugin>' --list-params, then fix params/sweep values to match exactly.",
+  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe",
+  "contenders": {
+    "os.limiter": {
+      "plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",
+      "drive": "Input", "drive_fmt": "{:.2f}",
+      "params": {"Ceiling": "-0.6"},
+      "sweep": {"Character": [20, 50, 85]}
+    },
+    "prol2": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\FabFilter Pro-L 2.vst3",
+      "drive": "Gain", "drive_fmt": "#{:+.2f} dB",
+      "params": {"Output Level": "#-0.6 dB", "True Peak Limiting": "#On"},
+      "sweep": {"Style": ["Transparent", "Punchy", "Dynamic", "Allround", "Aggressive", "Modern", "Bus", "Safe"]}
+    },
+    "ozone11": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 11 Maximizer.vst3",
+      "drive": "Threshold", "drive_fmt": "#{:.2f} dB", "drive_scale": -1,
+      "params": {"Ceiling": "#-0.6 dB", "True Peak": "#On"},
+      "sweep": {"IRC Mode": ["IRC I", "IRC II", "IRC III", "IRC IV", "IRC LL"]}
+    }
+  }
+}

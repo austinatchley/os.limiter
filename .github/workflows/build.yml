@@ -1,0 +1,35 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine tests (MSVC)
+        run: |
+          cmake -S cpp -B cpp/build
+          cmake --build cpp/build --config Release
+          cpp/build/Release/zl_tests.exe
+      - name: Configure plugin (fetches JUCE 8.0.4)
+        run: cmake -S plugin -B plugin/build
+      - name: Build plugin and tools
+        run: cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_plugin_selftest
+      - name: Plugin self-test
+        run: plugin/build/zl_plugin_selftest_artefacts/Release/zl_plugin_selftest.exe
+      - name: Host smoke test (list our own params)
+        run: plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3 --list-params
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3 dist/
+          Copy-Item plugin/build/OsLimiter_artefacts/Release/Standalone/os-limiter.exe dist/
+          Copy-Item plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: os-limiter-windows
+          path: dist

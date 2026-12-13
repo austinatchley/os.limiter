@@ -1,5 +1,6 @@
 // zl_meter in.wav : prints "momentary shortterm integrated truepeak" from the C++ meters (for tests).
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <vector>
