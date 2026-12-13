@@ -1,4 +1,4 @@
-# ZL Limiter: zero-lookahead mastering limiter (prototype)
+# os.limiter: zero-lookahead mastering limiter by os.10 (prototype)
 
 A component-based mastering limiter. Python is the reference used to validate the DSP; the C++ engine and the JUCE plugin are **bit-exact ports** of it (nulls of −150 dB or deeper).
 
@@ -97,6 +97,34 @@ cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && cmake --build plug
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
 
 Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
+
+## Presets and A/B
+
+- **Presets**: eight factory presets: Default, Transparent, Punchy, Sub-Safe, Streaming -1 dBTP, Wide Image, Locked Image and Vintage Smooth. They are also exposed to hosts as programs. Presets never touch Input gain, so browsing them never jumps the level. Use **SAVE** to name a user preset inline. User presets are `.oslpreset` XML files in the user app-data folder (`~/Library/Application Support/os.10/os.limiter/Presets` on macOS); the menu can reveal it. A `*` marks edited settings.
+- **A/B**: two complete snapshots, Input gain included. Click the other letter to switch; `A → B` copies the active side over. Both slots and the preset name are saved with the session. Older sessions load unchanged.
+- `zl_plugin_selftest` checks presets, A/B and state round-trips on the real processor.
+
+## Shootout against other limiters (Pro-L 2, ...)
+
+`zlimiter/shootout.py` renders any VST3/AU (AU on macOS) through `zl_host_render`. It drives each contender to the same integrated LUFS by bisecting that plugin's own gain parameter, then measures every render black-box (TP 4x/16x, PLR, punch, estimated gain modulation and image wander). The renders go in the layout `listening/blind_test.html` reads. A `sweep` entry turns one plugin into several contenders, for example every Pro-L 2 style:
+
+```bash
+plugin/build/zl_host_render_artefacts/Release/zl_host_render "/Library/Audio/Plug-Ins/VST3/FabFilter Pro-L 2.vst3" --list-params
+```
+
+```bash
+python -m zlimiter.shootout shootouts/prol2_styles.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
+```
+
+For one mix in every version (os.limiter at three Character settings, all eight Pro-L 2 styles, Ozone 11 Maximizer IRC modes), all matched to the same loudness:
+
+```bash
+python -m zlimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/song.wav --target -9 --out prints_song
+```
+
+`prints_song/prints/` then holds `song__<version>.wav` (24-bit by default) to drag into a session. `prints_song/renders/` feeds the blind test, and `prints_song/shootout.md` has the measurements.
+
+Check the parameter names and values against `--list-params` first, because value-text parsing is plugin-specific. `shootouts/self_test.json` runs the pipeline with only our plugin.
 
 ## The interface
 

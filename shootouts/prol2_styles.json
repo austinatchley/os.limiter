@@ -1,0 +1,17 @@
+{
+  "_comment": "macOS paths. Confirm parameter names/values first: zl_host_render '<plugin>' --list-params",
+  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render",
+  "contenders": {
+    "os.limiter": {
+      "plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",
+      "drive": "Input", "drive_fmt": "{:.2f}",
+      "params": {"Ceiling": "-0.6", "Character": "50"}
+    },
+    "prol2": {
+      "plugin": "/Library/Audio/Plug-Ins/VST3/FabFilter Pro-L 2.vst3",
+      "drive": "Gain", "drive_fmt": "#{:+.2f} dB",
+      "params": {"Output Level": "#-0.6 dB", "True Peak Limiting": "#On"},
+      "sweep": {"Style": ["Transparent", "Punchy", "Dynamic", "Allround", "Aggressive", "Modern", "Bus", "Safe"]}
+    }
+  }
+}

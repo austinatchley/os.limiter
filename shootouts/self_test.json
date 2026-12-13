@@ -1,0 +1,11 @@
+{
+  "_comment": "Runs anywhere: our plugin against itself at three Character settings (checks the shootout pipeline).",
+  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render",
+  "contenders": {
+    "os.limiter": {
+      "plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",
+      "drive": "Input", "drive_fmt": "{:.2f}",
+      "sweep": {"Character": [0, 50, 100]}
+    }
+  }
+}

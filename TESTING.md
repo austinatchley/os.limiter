@@ -27,7 +27,7 @@ cpp/build/zl_tests                              # C++ engine: block invariance, 
 python -m zlimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
 python -m zlimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
 python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
-pluginval --strictness-level 10 --validate-in-process "plugin/build/.../ZL Limiter.vst3"
+pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limiter.vst3"
 ```
 
 ### A1. L1: Property / invariant tests (`tests/test_properties.py`, 57 cases)

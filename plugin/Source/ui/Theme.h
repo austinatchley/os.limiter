@@ -103,7 +103,8 @@ public:
         float p0 = (float)s.valueToProportionOfLength(from), aFrom = a0 + p0 * (a1 - a0), aTo = a0 + pos * (a1 - a0);
         if (std::abs(aTo - aFrom) > 0.001f) {
             Path arc; arc.addCentredArc(c.x, c.y, rArc, rArc, 0, jmin(aFrom, aTo), jmax(aFrom, aTo), true);
-            g.setColour(col::accent.withAlpha(0.18f)); g.strokePath(arc, PathStrokeType(7.f, PathStrokeType::curved, PathStrokeType::rounded));
+            float glowA = s.isMouseOverOrDragging() ? 0.32f : 0.18f;
+            g.setColour(col::accent.withAlpha(glowA)); g.strokePath(arc, PathStrokeType(7.f, PathStrokeType::curved, PathStrokeType::rounded));
             g.setColour(col::accent); g.strokePath(arc, PathStrokeType(2.6f, PathStrokeType::curved, PathStrokeType::rounded));
         }
 

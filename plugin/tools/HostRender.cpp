@@ -1,16 +1,36 @@
-// zl_host_render: load a VST3 (the real plugin binary), render a WAV through it offline.
-//   zl_host_render plugin.vst3 in.wav out.wav [param_id=value ...]   (values in display units)
-// Output is latency-compensated. Used for plugin-vs-engine parity and batch listening renders.
+// zl_host_render: load any VST3 (or AU on macOS), render a WAV through it offline.
+//   zl_host_render plugin.vst3|.component in.wav out.wav [param=value ...]
+//   zl_host_render plugin.vst3 --list-params          (names, ids, current value text)
+// Values: plain units for our own (ranged) params, "@0.5" = normalised 0..1, "#text" = parsed by the
+// plugin from display text (e.g. "Gain=#+4.0 dB" for third-party plugins).
+// Output is latency-compensated. Used for parity tests and for loudness-matched shootouts against
+// other limiters (zlimiter/shootout.py).
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI init;
-    if (argc < 4) { std::fprintf(stderr, "usage: zl_host_render plugin.vst3 in.wav out.wav [id=value ...]\n"); return 1; }
-    juce::AudioPluginFormatManager fm; fm.addFormat(new juce::VST3PluginFormat());
+    if (argc < 3 || (argc < 4 && juce::String(argv[2]) != "--list-params")) {
+        std::fprintf(stderr, "usage: zl_host_render plugin in.wav out.wav [id=value ...] | plugin --list-params\n"); return 1;
+    }
+    juce::AudioPluginFormatManager fm; fm.addDefaultFormats();
     juce::OwnedArray<juce::PluginDescription> descs;
-    juce::VST3PluginFormat vst3; vst3.findAllTypesForFile(descs, argv[1]);
+    for (auto* f : fm.getFormats())
+        if (descs.isEmpty() && f->fileMightContainThisPluginType(argv[1])) f->findAllTypesForFile(descs, argv[1]);
     if (descs.isEmpty()) { std::fprintf(stderr, "no plugin found in %s\n", argv[1]); return 2; }
+
+    if (juce::String(argv[2]) == "--list-params") {
+        juce::String err;
+        auto plug = fm.createPluginInstance(*descs[0], 48000, 512, err);
+        if (!plug) { std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8()); return 4; }
+        std::printf("%s (latency %d)\n", descs[0]->name.toRawUTF8(), plug->getLatencySamples());
+        for (auto* p : plug->getParameters()) {
+            auto* hp = dynamic_cast<juce::HostedAudioProcessorParameter*>(p);
+            std::printf("  %-32s id=%-20s value=%s\n", p->getName(100).toRawUTF8(),
+                        hp ? hp->getParameterID().toRawUTF8() : "", p->getCurrentValueAsText().toRawUTF8());
+        }
+        return 0;
+    }
 
     juce::AudioFormatManager afm; afm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> rd(afm.createReaderFor(juce::File(argv[2])));
@@ -24,18 +44,20 @@ int main(int argc, char** argv) {
     for (int i = 4; i < argc; ++i) {
         juce::String kv(argv[i]); auto id = kv.upToFirstOccurrenceOf("=", false, false);
         auto vs = kv.fromFirstOccurrenceOf("=", false, false);
-        bool raw = vs.startsWith("@");                         // @0.5 = normalised value (choices)
-        float v = vs.trimCharactersAtStart("@").getFloatValue();
+        bool raw = vs.startsWith("@"), text = vs.startsWith("#");
+        float v = vs.trimCharactersAtStart("@#").getFloatValue();
         bool found = false;
         for (auto* p : plug->getParameters())
             if (auto* hp = dynamic_cast<juce::HostedAudioProcessorParameter*>(p))
                 if (hp->getParameterID() == id || p->getName(100).equalsIgnoreCase(id.replace("_", " "))) {
                     auto* r = dynamic_cast<juce::RangedAudioParameter*>(p);
-                    float norm = raw ? v : (r ? r->convertTo0to1(v) : p->getValueForText(juce::String(v)));
+                    float norm = raw ? v : text ? p->getValueForText(vs.substring(1))
+                                                : (r ? r->convertTo0to1(v) : p->getValueForText(vs));
                     p->setValueNotifyingHost(norm); found = true;
                 }
         if (!found) { std::fprintf(stderr, "unknown param %s\n", id.toRawUTF8()); return 5; }
     }
+    plug->setNonRealtime(true);
     plug->prepareToPlay(fs, block);
     juce::Thread::sleep(300);                                  // let async engine rebuilds land
     juce::MessageManager::getInstance()->runDispatchLoopUntil(300);

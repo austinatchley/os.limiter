@@ -145,13 +145,27 @@ void ZLLimiterProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiB
     active_->resetMeters();
 }
 
+// State = the parameter tree, plus the preset name and both A/B slots as extra children. Older
+// states (the bare parameter tree) load unchanged.
 void ZLLimiterProcessor::getStateInformation(juce::MemoryBlock& dest) {
-    if (auto xml = apvts.copyState().createXml()) copyXmlToBinary(*xml, dest);
+    auto live = apvts.copyState();
+    auto root = live.createCopy();
+    root.setProperty("preset", presets.isModified() ? juce::String() : presets.currentName(), nullptr);
+    root.appendChild(ab.toTree(live), nullptr);
+    if (auto xml = root.createXml()) copyXmlToBinary(*xml, dest);
 }
 
 void ZLLimiterProcessor::setStateInformation(const void* data, int size) {
     if (auto xml = getXmlFromBinary(data, size))
-        if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (xml->hasTagName(apvts.state.getType())) {
+            auto root = juce::ValueTree::fromXml(*xml);
+            auto abTree = root.getChildWithName("AB");
+            if (abTree.isValid()) { ab.fromTree(abTree.createCopy()); root.removeChild(abTree, nullptr); }
+            auto name = root.getProperty("preset").toString();
+            root.removeProperty("preset", nullptr);
+            apvts.replaceState(root);
+            presets.setCurrentByName(name);
+        }
     triggerAsyncUpdate();
 }
 

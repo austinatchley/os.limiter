@@ -2,6 +2,7 @@
 #include "PluginProcessor.h"
 #include "ui/Theme.h"
 #include "ui/Widgets.h"
+#include "ui/Header.h"
 
 // Fixed-aspect, freely scalable editor: everything is laid out at a 980x520 design size inside
 // `Body`, which the editor scales with an affine transform.
@@ -23,6 +24,8 @@ private:
         ZLLimiterProcessor& proc;
         ui::Knob gain{"Input"}, ceiling{"Ceiling"}, character{"", "TRANSIENT", "SUB-SAFE"};
         std::unique_ptr<ui::KeySelector> link;
+        ui::PresetBar presetBar{proc.presets};
+        ui::ABBar abBar{proc.ab};
         ui::Lcd lcd; ui::History history; ui::ResponseScope scope;
         ui::Meter mIn{"In", ui::Meter::Level, -36, 6, ui::col::text.withAlpha(0.75f)},
                   mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr},

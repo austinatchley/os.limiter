@@ -6,6 +6,7 @@
 
 #include "zl/Limiter.h"
 #include "zl/Meters.h"
+#include "Presets.h"
 
 // Engine swap: structural changes (component types) build a fresh, fully prepared zl::Limiter on
 // the message thread and hand it to the audio thread through an atomic pointer. The audio thread
@@ -26,19 +27,22 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "ZL Limiter"; }
+    const juce::String getName() const override { return "os.limiter"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return {}; }
+    // host program list = factory presets
+    int getNumPrograms() override { return presets.numFactory(); }
+    int getCurrentProgram() override { return juce::jlimit(0, presets.numFactory() - 1, presets.current()); }
+    void setCurrentProgram(int i) override { if (i >= 0 && i < presets.numFactory()) presets.load(i); }
+    const juce::String getProgramName(int i) override { return i >= 0 && i < presets.numFactory() ? presets.get(i).name : juce::String(); }
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
 
     juce::AudioProcessorValueTreeState apvts;
+    PresetManager presets{apvts};
+    ABCompare ab{apvts};
     // Meter feed: audio thread folds peaks in (max-hold), the editor takes and resets them, so no
     // transient is lost between UI frames regardless of block size.
     struct PeakAtom {

@@ -15,7 +15,7 @@ sys.path.insert(0, ROOT)
 from zlimiter import corpus as C  # noqa: E402
 
 HOST = (glob.glob(os.path.join(ROOT, "plugin/build/zl_host_render_artefacts/*/zl_host_render*")) or [None])[0]
-VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/ZLLimiter_artefacts/*/VST3/ZL Limiter.vst3")) or [None])[0]
+VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]
 ENGINE = os.path.join(ROOT, "cpp/build/zl_render")
 BASE = {"smoother.order": "3", "release.type": "one_pole", "linker.min": "0.5", "linker.max": "1"}
 CASES = [
@@ -49,3 +49,12 @@ def test_plugin_matches_engine(plug, eng):
         b, _ = sf.read(f"{d}/e.wav")
     nd = 20 * np.log10(np.sqrt(np.mean((a - b) ** 2)) / np.sqrt(np.mean(b ** 2)) + 1e-30)
     assert nd < -120, f"plugin/engine null only {nd:.1f} dB"
+
+
+SELFTEST = (glob.glob(os.path.join(ROOT, "plugin/build/zl_plugin_selftest_artefacts/*/zl_plugin_selftest")) or [None])[0]
+
+
+@pytest.mark.skipif(SELFTEST is None, reason="zl_plugin_selftest not built")
+def test_presets_ab_state():
+    r = subprocess.run([SELFTEST], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr

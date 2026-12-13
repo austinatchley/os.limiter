@@ -21,6 +21,7 @@ ZLLimiterEditor::Body::Body(ZLLimiterProcessor& p) : proc(p) {
                           "Fully linked gain: the image never moves, but one side can duck the other."});
     addAndMakeVisible(*link);
     addAndMakeVisible(lcd); addAndMakeVisible(history); addAndMakeVisible(scope);
+    addAndMakeVisible(presetBar); addAndMakeVisible(abBar);
     lcd.onReset = [this] { proc.resetLoudness.store(true); };
     for (auto* m : {&mIn, &mGr, &mTp, &mOut}) addAndMakeVisible(m);
     mIn.ticks = mOut.ticks = {0, -6, -12, -24, -36};
@@ -45,6 +46,8 @@ ZLLimiterEditor::Body::Body(ZLLimiterProcessor& p) : proc(p) {
 
 void ZLLimiterEditor::Body::resized() {
     const int top = 60, bot = 440;
+    presetBar.setBounds(330, 16, 330, 26);
+    abBar.setBounds(kW - 18 - 150, 16, 150, 26);
     secGain = {18, top, 172, bot - top};
     secLoud = {206, top, 424, bot - top};
     secChar = {646, top, 160, 290};
@@ -74,7 +77,7 @@ void ZLLimiterEditor::Body::resized() {
     for (auto* mm : {&mIn, &mGr, &mTp, &mOut}) mm->setBounds(m.removeFromLeft(w));
 
     auto f = footer.reduced(16, 0).withTrimmedLeft(110);
-    int cw = 150;
+    int cw = 132;
     for (auto* c : {&devSm, &devRel, &devWin}) { c->setBounds(f.removeFromLeft(cw).withSizeKeepingCentre(cw - 14, 22).translated(0, 7)); f.removeFromLeft(12); }
 }
 
@@ -114,27 +117,13 @@ void ZLLimiterEditor::Body::paint(juce::Graphics& g) {
     }
     g.setColour(col::accent); g.strokePath(s, PathStrokeType(2.f, PathStrokeType::curved, PathStrokeType::rounded));
     hdr.removeFromLeft(12);
-    g.setColour(col::text); g.setFont(sans(20.f, true).withExtraKerningFactor(0.18f));
-    g.drawText("ZL", hdr.removeFromLeft(36), Justification::centredLeft);
-    g.setColour(col::dim); g.setFont(sans(20.f).withExtraKerningFactor(0.18f));
-    g.drawText("LIMITER", hdr.removeFromLeft(110), Justification::centredLeft);
-    g.setColour(col::faint); g.setFont(sans(11.f));
-    g.drawText("zero-lookahead mastering limiter", hdr.removeFromLeft(220).translated(0, 2), Justification::centredLeft);
-
-    double fs = proc.sampleRate(); int lat = proc.getLatencySamples();
-    StringArray chips{"STAGE 1  0 ms LOOKAHEAD", "STAGE 2  TRUE PEAK 4x",
-                      "LATENCY " + String(lat * 1000.0 / fs, 2) + " ms",
-                      String(fs / 1000.0, 1) + " kHz"};
-    g.setFont(sans(9.5f, true).withExtraKerningFactor(0.08f));
-    for (int i = chips.size(); --i >= 0;) {
-        float w = GlyphArrangement::getStringWidth(g.getCurrentFont(), chips[i]) + 18;
-        auto c = hdr.removeFromRight(w).reduced(0, 7);
-        hdr.removeFromRight(6);
-        g.setColour(col::well); g.fillRoundedRectangle(c, 9.f);
-        g.setColour(col::wellEdge); g.drawRoundedRectangle(c, 9.f, 1.f);
-        g.setColour(i < 2 ? col::accent.withAlpha(0.85f) : col::dim);
-        g.drawText(chips[i], c, Justification::centred);
-    }
+    g.setFont(sans(22.f, true).withExtraKerningFactor(0.04f));
+    float wOs = GlyphArrangement::getStringWidth(g.getCurrentFont(), "os.");
+    g.setColour(col::accent); g.drawText("os.", hdr.removeFromLeft(wOs + 1), Justification::centredLeft);
+    g.setColour(col::text); g.setFont(sans(22.f).withExtraKerningFactor(0.04f));
+    g.drawText("limiter", hdr.removeFromLeft(80), Justification::centredLeft);
+    g.setColour(col::faint); g.setFont(sans(10.5f));
+    g.drawText("by os.10  /  v" JucePlugin_VersionString, hdr.removeFromLeft(120).translated(2, 3), Justification::centredLeft);
 
     section(g, secGain, "Gain");
     section(g, secLoud, "Loudness  /  Gain reduction");
@@ -152,10 +141,22 @@ void ZLLimiterEditor::Body::paint(juce::Graphics& g) {
     int x = 18 + 16 + 110;
     for (auto* n : {"Smoother", "Release", "Hold window"}) {
         legend(g, n, Rectangle<float>((float)x + 7, f.getY() + 5, 140, 12), col::faint, Justification::left, 8.5f);
-        x += 162;
+        x += 144;
     }
-    g.setColour(col::faint); g.setFont(mono(10.f));
-    g.drawText("v" JucePlugin_VersionString "  " + String(__DATE__), f.reduced(16, 0), Justification::centredRight);
+    double fs = proc.sampleRate(); int lat = proc.getLatencySamples();
+    StringArray chips{"0 ms LOOKAHEAD", "TRUE PEAK 4x", "LATENCY " + String(lat * 1000.0 / fs, 2) + " ms",
+                      String(fs / 1000.0, 1) + " kHz"};
+    auto cr = f.reduced(14, 0);
+    g.setFont(sans(9.f, true).withExtraKerningFactor(0.08f));
+    for (int i = chips.size(); --i >= 0;) {
+        float w = GlyphArrangement::getStringWidth(g.getCurrentFont(), chips[i]) + 16;
+        auto c = cr.removeFromRight(w).withSizeKeepingCentre(w, 18).translated(0, 6);
+        cr.removeFromRight(5);
+        g.setColour(col::well); g.fillRoundedRectangle(c, 9.f);
+        g.setColour(col::wellEdge); g.drawRoundedRectangle(c, 9.f, 1.f);
+        g.setColour(i < 2 ? col::accent.withAlpha(0.8f) : col::dim);
+        g.drawText(chips[i], c, Justification::centred);
+    }
 }
 
 ZLLimiterEditor::ZLLimiterEditor(ZLLimiterProcessor& p) : AudioProcessorEditor(&p), proc(p), body(p) {
@@ -226,6 +227,8 @@ void ZLLimiterEditor::timerCallback() {
     r.grNow = grD; r.grPeak = grPk; r.tpGrNow = tpD; r.outTpNow = outD; r.outTpMax = outTpMax; r.inNow = inD;
     r.ceiling = ceil; r.windowMs = proc.windowMs.load(); r.lambda = lamS; r.corr = corrS;
     body.lcd.set(r);
+    body.presetBar.refresh();
+    body.abBar.refresh();
     body.history.push(inD, outD, grD, tpD, ceil);
     body.mIn.set(inD, inPk);
     body.mGr.set(grD, grPk);
