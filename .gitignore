@@ -4,3 +4,6 @@ bench_out/
 cpp/build/
 *.wav
 .pytest_cache/
+plugin/build/
+*.bundle
+*.zip
