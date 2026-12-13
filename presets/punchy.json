@@ -1,0 +1,17 @@
+{
+  "_doc": "Character 20: fast, loud-efficient, lets more sub ripple through.",
+  "character": 0.2,
+  "linker": {
+    "type": "correlation"
+  },
+  "window": {
+    "type": "lf_tracked"
+  },
+  "release": {
+    "type": "one_pole"
+  },
+  "smoother": {
+    "type": "cascade",
+    "order": 3
+  }
+}

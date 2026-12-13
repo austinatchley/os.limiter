@@ -1,0 +1,17 @@
+{
+  "_doc": "Character 85 + crest release: cleanest low end, costs loudness efficiency.",
+  "character": 0.85,
+  "linker": {
+    "type": "correlation"
+  },
+  "window": {
+    "type": "lf_tracked"
+  },
+  "release": {
+    "type": "crest"
+  },
+  "smoother": {
+    "type": "cascade",
+    "order": 3
+  }
+}

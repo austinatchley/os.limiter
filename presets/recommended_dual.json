@@ -1,0 +1,23 @@
+{
+  "_doc": "As recommended but with dual (fast/sustain) release - evaluate on long real program material.",
+  "character": 0.5,
+  "detector": {
+    "type": "peak"
+  },
+  "linker": {
+    "type": "correlation"
+  },
+  "window": {
+    "type": "lf_tracked"
+  },
+  "release": {
+    "type": "dual"
+  },
+  "smoother": {
+    "type": "cascade",
+    "order": 3
+  },
+  "tp": {
+    "type": "lookahead_hann"
+  }
+}

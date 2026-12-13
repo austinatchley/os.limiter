@@ -1,0 +1,5 @@
+{
+  "linker":   ["correlation", "dual_mono"],
+  "release":  ["one_pole", "dual", "crest"],
+  "smoother": [{"type": "cascade", "order": 2}, {"type": "cascade", "order": 3}, "smoothstep"]
+}

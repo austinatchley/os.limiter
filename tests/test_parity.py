@@ -1,0 +1,67 @@
+"""C++ engine vs Python reference: render identical inputs, null them.
+Run: python -m pytest tests/test_parity.py -q   (builds cpp/build/zl_render first if missing)"""
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from zlimiter import corpus as C  # noqa: E402
+from zlimiter.core import Chain, merge_config, parse_set  # noqa: E402
+
+BIN = os.path.join(ROOT, "cpp", "build", "zl_render")
+
+COMBOS = [
+    [],
+    ["character=0"], ["character=1"],
+    ["smoother.type=cascade", "smoother.order=3"], ["smoother.type=slew_jerk"],
+    ["smoother.type=raised_cosine"], ["smoother.type=smoothstep"], ["smoother.type=none"],
+    ["release.type=one_pole"], ["release.type=crest"],
+    ["window.type=none"], ["window.type=fixed"],
+    ["linker.type=dual_mono"], ["linker.type=fixed"], ["linker.type=mid_weighted"],
+    ["detector.type=slope_predict"], ["tp.type=none"],
+]
+SIGNALS = ["mix_edm", "src_bass", "src_hats", "src_pad_wide"]
+NULL_LIMIT_DB = -100.0
+
+
+def build():
+    if not os.path.exists(BIN):
+        os.makedirs(os.path.dirname(BIN), exist_ok=True)
+        subprocess.check_call(["g++", "-std=c++17", "-O2", "-I", os.path.join(ROOT, "cpp", "include"),
+                               os.path.join(ROOT, "cpp", "tools", "zl_render.cpp"), "-o", BIN])
+
+
+@pytest.fixture(scope="module")
+def items():
+    build()
+    return C.normalise(C.synth_items(dur=3.0), -0.6, 3.0)
+
+
+def py_cfg(sets):
+    cfg = {}
+    for s in sets:
+        cfg = merge_config(cfg, parse_set(s))
+    return cfg
+
+
+@pytest.mark.parametrize("sets", COMBOS, ids=lambda s: ",".join(s) or "default")
+def test_parity(items, sets):
+    worst = -999
+    with tempfile.TemporaryDirectory() as d:
+        for name in SIGNALS:
+            x = items[name][0].astype(np.float32)
+            fi, fo = os.path.join(d, "in.wav"), os.path.join(d, "out.wav")
+            sf.write(fi, x, C.FS, subtype="FLOAT")
+            subprocess.run([BIN, fi, fo, "--block", "333", *sets], check=True, capture_output=True)
+            yc, _ = sf.read(fo)
+            yp = Chain(py_cfg(sets)).process(x.astype(np.float64), C.FS)
+            diff = yc - yp
+            nd = 20 * np.log10(np.sqrt(np.mean(diff ** 2)) / np.sqrt(np.mean(yp ** 2)) + 1e-30)
+            worst = max(worst, nd)
+    assert worst < NULL_LIMIT_DB, f"null only {worst:.1f} dB"

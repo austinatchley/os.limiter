@@ -1,0 +1,17 @@
+{
+  "_doc": "AL-1 Engine 1-like reference: slew/jerk gain control, quarter-period note window, dual mono.",
+  "character": 0.5,
+  "linker": {
+    "type": "dual_mono"
+  },
+  "window": {
+    "type": "fixed",
+    "ms": 8.1
+  },
+  "release": {
+    "type": "one_pole"
+  },
+  "smoother": {
+    "type": "slew_jerk"
+  }
+}

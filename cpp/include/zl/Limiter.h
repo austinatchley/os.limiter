@@ -1,0 +1,128 @@
+// zl::Limiter - the chain. Slots hold std::variant<...> of components; std::visit happens once
+// per slot per block, so swapping costs nothing per sample. Config keys mirror the Python
+// presets / `--set` syntax: "character", "input_gain_db", "smoother.type", "smoother.order", ...
+#pragma once
+#include <functional>
+#include <sstream>
+
+#include "Components.h"
+
+namespace zl {
+
+using DetectorV = std::variant<PeakDetector, SlopePredictDetector>;
+using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
+using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow>;
+using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
+using SmootherV = std::variant<CascadeSmoother, NoSmoother, SlewJerkSmoother, ShapedSmoother<0>, ShapedSmoother<1>>;
+using TPV       = std::variant<LookaheadHannTP, NoTP>;
+
+struct Config {
+    double inputGainDb = 0, ceilingDb = -0.6, headroomDb = 0.3, character = 0.5;
+    SlotConfig detector{"peak", {}}, linker{"correlation", {}}, window{"lf_tracked", {}},
+               release{"dual", {}}, smoother{"cascade", {}}, tp{"lookahead_hann", {}};
+
+    // "key=value" with the same keys as Python (`smoother.type=cascade`, `character=0.7`).
+    void set(const std::string& kv) {
+        auto eq = kv.find('=');
+        if (eq == std::string::npos) throw std::runtime_error("expected key=value: " + kv);
+        std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
+        auto dot = k.find('.');
+        if (dot == std::string::npos) {
+            double d = std::stod(v);
+            if (k == "input_gain_db") inputGainDb = d; else if (k == "ceiling_db") ceilingDb = d;
+            else if (k == "headroom_db") headroomDb = d; else if (k == "character") character = d;
+            else throw std::runtime_error("unknown key " + k);
+            return;
+        }
+        SlotConfig* s = slot(k.substr(0, dot));
+        std::string p = k.substr(dot + 1);
+        if (p == "type") { if (v != s->type) { s->type = v; s->v.clear(); } }
+        else s->v[p] = std::stod(v);
+    }
+    SlotConfig* slot(const std::string& n) {
+        if (n == "detector") return &detector;
+        if (n == "linker") return &linker;
+        if (n == "window") return &window;
+        if (n == "release") return &release;
+        if (n == "smoother") return &smoother;
+        if (n == "tp") return &tp;
+        throw std::runtime_error("unknown slot " + n);
+    }
+};
+
+template <class V> V makeVariant(const std::string& type, const std::map<std::string, std::function<V()>>& f) {
+    auto it = f.find(type);
+    if (it == f.end()) throw std::runtime_error("unknown component type " + type);
+    return it->second();
+}
+
+class Limiter {
+public:
+    void prepare(double fs, int maxBlock, const Config& cfg) {   // may allocate; call off the audio thread
+        cfg_ = cfg; fs_ = fs; maxBlock_ = maxBlock;
+        double ch = std::clamp(cfg.character, 0.0, 1.0);
+        det_ = makeVariant<DetectorV>(cfg.detector.type, {{"peak", [] { return DetectorV{PeakDetector{}}; }},
+                                                          {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }}});
+        lnk_ = makeVariant<LinkerV>(cfg.linker.type, {{"correlation", [] { return LinkerV{CorrelationLink{}}; }},
+                                                      {"dual_mono", [] { return LinkerV{DualMonoLink{}}; }},
+                                                      {"fixed", [] { return LinkerV{FixedLink{}}; }},
+                                                      {"mid_weighted", [] { return LinkerV{MidWeightedLink{}}; }}});
+        win_ = makeVariant<WindowV>(cfg.window.type, {{"lf_tracked", [] { return WindowV{LFTrackedWindow{}}; }},
+                                                      {"none", [] { return WindowV{NoWindow{}}; }},
+                                                      {"fixed", [] { return WindowV{FixedWindow{}}; }}});
+        rel_ = makeVariant<ReleaseV>(cfg.release.type, {{"dual", [] { return ReleaseV{DualRelease{}}; }},
+                                                        {"one_pole", [] { return ReleaseV{OnePoleRelease{}}; }},
+                                                        {"crest", [] { return ReleaseV{CrestRelease{}}; }}});
+        smo_ = makeVariant<SmootherV>(cfg.smoother.type, {{"cascade", [] { return SmootherV{CascadeSmoother{}}; }},
+                                                          {"none", [] { return SmootherV{NoSmoother{}}; }},
+                                                          {"slew_jerk", [] { return SmootherV{SlewJerkSmoother{}}; }},
+                                                          {"raised_cosine", [] { return SmootherV{ShapedSmoother<0>{}}; }},
+                                                          {"smoothstep", [] { return SmootherV{ShapedSmoother<1>{}}; }}});
+        tp_ = makeVariant<TPV>(cfg.tp.type, {{"lookahead_hann", [] { return TPV{LookaheadHannTP{}}; }},
+                                             {"none", [] { return TPV{NoTP{}}; }}});
+        auto prep = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, sc); }, var); };
+        prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
+        prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);
+        blk_.prepare(maxBlock);
+        inGain_ = std::pow(10.0, cfg.inputGainDb / 20.0);
+        maxGr_ = maxTpGr_ = 0;
+    }
+
+    int latency() const {
+        int l = 0;
+        std::visit([&](auto& c) { l += c.latency(); }, det_);
+        std::visit([&](auto& c) { l += c.latency(); }, tp_);
+        return l;
+    }
+
+    // RT-safe. n <= maxBlock. Stereo in place.
+    void process(float* L, float* R, int n) {
+        Block& b = blk_;
+        b.n = n; b.ceilingDb = cfg_.ceilingDb; b.thrDb = cfg_.ceilingDb - cfg_.headroomDb;
+        for (int i = 0; i < n; ++i) { b.x[0][i] = L[i] * inGain_; b.x[1][i] = R[i] * inGain_; }
+        std::visit([&](auto& c) { c.process(b); }, det_);
+        std::visit([&](auto& c) { c.process(b); }, lnk_);
+        std::visit([&](auto& c) { c.process(b); }, win_);
+        std::visit([&](auto& c) { c.process(b); }, rel_);
+        std::visit([&](auto& c) { c.process(b); }, smo_);
+        std::visit([&](auto& tp) {
+            for (int i = 0; i < n; ++i) {
+                double l = b.x[0][i] * std::pow(10.0, -b.gr[0][i] / 20.0);
+                double r = b.x[1][i] * std::pow(10.0, -b.gr[1][i] / 20.0);
+                maxGr_ = std::max({maxGr_, b.gr[0][i], b.gr[1][i]});
+                maxTpGr_ = std::max(maxTpGr_, tp.process(l, r, cfg_.ceilingDb));
+                L[i] = static_cast<float>(l); R[i] = static_cast<float>(r);
+            }
+        }, tp_);
+    }
+
+    double maxGr() const { return maxGr_; }
+    double maxTpGr() const { return maxTpGr_; }
+
+private:
+    Config cfg_; double fs_ = 48000; int maxBlock_ = 0; double inGain_ = 1, maxGr_ = 0, maxTpGr_ = 0;
+    Block blk_;
+    DetectorV det_; LinkerV lnk_; WindowV win_; ReleaseV rel_; SmootherV smo_; TPV tp_;
+};
+
+}  // namespace zl

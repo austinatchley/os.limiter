@@ -1,0 +1,23 @@
+{
+  "_doc": "Benchmark winner: balanced. Peak detector, correlation link, wavelength-tracked window, one-pole release, 3-pole critically damped smoother, strict TP.",
+  "character": 0.5,
+  "detector": {
+    "type": "peak"
+  },
+  "linker": {
+    "type": "correlation"
+  },
+  "window": {
+    "type": "lf_tracked"
+  },
+  "release": {
+    "type": "one_pole"
+  },
+  "smoother": {
+    "type": "cascade",
+    "order": 3
+  },
+  "tp": {
+    "type": "lookahead_hann"
+  }
+}
