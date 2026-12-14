@@ -7,3 +7,6 @@ cpp/build/
 plugin/build/
 *.bundle
 *.zip
+
+# corpus fixtures exported from the Python reference (python -m zlimiter.fixtures corpus)
+!fixtures/corpus/*.wav

@@ -1,0 +1,118 @@
+{
+ "fs": 48000,
+ "dur": 8.0,
+ "seed": 7,
+ "source": "zlimiter.corpus.synth_items",
+ "items": {
+  "src_kick": {
+   "kind": "isolated",
+   "file": "src_kick.wav",
+   "onsets": [
+    0,
+    23225,
+    46451,
+    69677,
+    92903,
+    116129,
+    139354,
+    162580,
+    185806,
+    209032,
+    232258,
+    255483,
+    278709,
+    301935,
+    325161,
+    348387,
+    371612
+   ]
+  },
+  "src_bass": {
+   "kind": "isolated",
+   "file": "src_bass.wav"
+  },
+  "src_snare": {
+   "kind": "isolated",
+   "file": "src_snare.wav",
+   "onsets": [
+    23225,
+    69677,
+    116129,
+    162580,
+    209032,
+    255483,
+    301935,
+    348387
+   ]
+  },
+  "src_hats": {
+   "kind": "isolated",
+   "file": "src_hats.wav"
+  },
+  "src_vocal": {
+   "kind": "isolated",
+   "file": "src_vocal.wav"
+  },
+  "src_pad_wide": {
+   "kind": "isolated",
+   "file": "src_pad_wide.wav"
+  },
+  "src_piano": {
+   "kind": "isolated",
+   "file": "src_piano.wav"
+  },
+  "mix_edm": {
+   "kind": "mix",
+   "file": "mix_edm.wav",
+   "onsets": [
+    0,
+    23225,
+    46451,
+    69677,
+    92903,
+    116129,
+    139354,
+    162580,
+    185806,
+    209032,
+    232258,
+    255483,
+    278709,
+    301935,
+    325161,
+    348387,
+    371612
+   ]
+  },
+  "mix_acoustic": {
+   "kind": "mix",
+   "file": "mix_acoustic.wav"
+  },
+  "probe_sub41": {
+   "kind": "probe",
+   "file": "probe_sub41.wav",
+   "onsets": [],
+   "probes": {
+    "sub_h3": [
+     123.0,
+     41.0
+    ],
+    "sub_imd": [
+     918.0,
+     1000.0
+    ]
+   }
+  },
+  "probe_smpte": {
+   "kind": "probe",
+   "file": "probe_smpte.wav",
+   "onsets": [],
+   "probes": {
+    "smpte_imd": [
+     7120.0,
+     7000.0
+    ]
+   }
+  }
+ }
+}
