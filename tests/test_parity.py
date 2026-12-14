@@ -29,7 +29,7 @@ COMBOS = [
     ["detector.type=true_peak", "detector.os=8", "character=0.2"],
     ["tp.type=softclip_os"], ["tp.type=softclip_os", "tp.os=2", "tp.knee_db=1.0"],
 ]
-SIGNALS = ["mix_edm", "src_bass", "src_hats", "src_pad_wide"]
+SIGNALS = ["mix_edm", "src_bass", "src_hats", "src_pad_wide", "probe_sub41"]   # sub41: LF from the first sample
 NULL_LIMIT_DB = -100.0
 
 

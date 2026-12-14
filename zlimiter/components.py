@@ -42,7 +42,15 @@ class TruePeakDetector(Component):
            "detector is that many samples late.")
     # resample_poly's default filter spans +-10 input samples for any os, so its true lookahead is
     # 10 (was reported as 6). With align=False a filter_latency < 10 would still read the future.
+    # filter_latency is the detector's lateness with align=False; align=True always delays the
+    # audio by the filter's own lookahead.
     DEFAULTS = {"os": 4, "filter_latency": 10, "align": True}
+    LOOKAHEAD = 10
+
+    def input_delay(self):
+        # align=True: downstream stages see the audio LOOKAHEAD samples late, exactly as in the
+        # streaming C++ engine (matters for stages with start-up state, e.g. lf_tracked).
+        return self.LOOKAHEAD if self.p["align"] else 0
 
     def process(self, ctx):
         n = len(ctx.x)
@@ -53,7 +61,10 @@ class TruePeakDetector(Component):
         tp = np.maximum(tp, np.abs(ctx.x))
         det = _db_over(tp.T, ctx.thr_db)
         if self.p["align"]:
-            self.latency = int(self.p["filter_latency"])
+            d = self.LOOKAHEAD
+            self.latency = d
+            ctx.x = _shift_late(ctx.x.T, d).T
+            det = _shift_late(det, d)
         else:
             det = _shift_late(det, int(self.p["filter_latency"]))
         ctx.sig["det"] = det
