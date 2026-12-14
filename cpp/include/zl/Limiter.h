@@ -14,7 +14,7 @@ using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeig
 using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow, NoteWindow>;
 using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
 using SmootherV = std::variant<CascadeSmoother, NoSmoother, SlewJerkSmoother, ShapedSmoother<0>, ShapedSmoother<1>>;
-using TPV       = std::variant<LookaheadHannTP, NoTP, HardClipTP>;
+using TPV       = std::variant<LookaheadHannTP, NoTP, HardClipTP, SoftClipOSTP>;
 
 struct Config {
     double inputGainDb = 0, ceilingDb = -0.6, headroomDb = 0.3, character = 0.5;
@@ -82,7 +82,8 @@ public:
                                                           {"smoothstep", [] { return SmootherV{ShapedSmoother<1>{}}; }}});
         tp_ = makeVariant<TPV>(cfg.tp.type, {{"lookahead_hann", [] { return TPV{LookaheadHannTP{}}; }},
                                              {"none", [] { return TPV{NoTP{}}; }},
-                                             {"hard_clip", [] { return TPV{HardClipTP{}}; }}});
+                                             {"hard_clip", [] { return TPV{HardClipTP{}}; }},
+                                             {"softclip_os", [] { return TPV{SoftClipOSTP{}}; }}});
         auto prep = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, sc); }, var); };
         prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
         prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);

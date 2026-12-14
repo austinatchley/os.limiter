@@ -27,6 +27,7 @@ COMBOS = [
     ["detector.type=slope_predict"], ["tp.type=none"], ["tp.type=hard_clip"],
     ["detector.type=true_peak"], ["detector.type=true_peak", "detector.align=false"],
     ["detector.type=true_peak", "detector.os=8", "character=0.2"],
+    ["tp.type=softclip_os"], ["tp.type=softclip_os", "tp.os=2", "tp.knee_db=1.0"],
 ]
 SIGNALS = ["mix_edm", "src_bass", "src_hats", "src_pad_wide"]
 NULL_LIMIT_DB = -100.0

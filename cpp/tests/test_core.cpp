@@ -55,7 +55,7 @@ int main() {
                                {"release.type", "crest"}, {"release.type", "one_pole"}, {"detector.type", "slope_predict"},
                                {"window.type", "fixed"}, {"linker.type", "dual_mono"}, {"window.type", "note"},
                                {"detector.type", "true_peak"}, {"detector.align", "false"},
-                               {"tp.type", "hard_clip"}};
+                               {"tp.type", "hard_clip"}, {"tp.type", "softclip_os"}};
     for (auto& kv : combos) {
         zl::Config cfg;
         if (std::string(kv[0]) == "detector.align") cfg.set("detector.type=true_peak");   // align=false variant

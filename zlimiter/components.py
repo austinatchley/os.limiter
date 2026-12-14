@@ -346,18 +346,22 @@ class HardClipTP(Component):
 @register("tp", "softclip_os")
 class SoftClipOSTP(Component):
     DOC = "Oversampled C2 tanh soft-knee clip in the audio path. ~Zero lookahead; can exceed ceiling."
-    DEFAULTS = {"os": 4, "knee_db": 0.3, "guard_db": 0.05, "filter_latency": 12}
+    DEFAULTS = {"os": 4, "knee_db": 0.3, "guard_db": 0.05}
+    PAD = 10   # resample_poly's default filters span +-10 input samples (up) and +-10 (down)
 
     def process(self, ctx):
         y = ctx.sig["y"]
         n = len(y)
         k = 10 ** ((ctx.ceiling_db - self.p["knee_db"]) / 20)
         c = 10 ** ((ctx.ceiling_db - self.p["guard_db"]) / 20)
-        up = signal.resample_poly(y, self.p["os"], 1, axis=0)
+        # zero-pad both ends so the oversampled signal near the edges is the real (zero-extended)
+        # one, as a streaming implementation sees it; resample_poly alone treats it as zero there
+        P = self.PAD
+        up = signal.resample_poly(np.pad(y, ((P, P), (0, 0))), int(self.p["os"]), 1, axis=0)
         a = np.abs(up)
         up = np.sign(up) * np.where(a > k, k + (c - k) * np.tanh((a - k) / (c - k)), a)
-        out = signal.resample_poly(up, 1, self.p["os"], axis=0)[:n]
-        self.latency = int(self.p["filter_latency"])
+        out = signal.resample_poly(up, 1, int(self.p["os"]), axis=0)[P:P + n]
+        self.latency = 2 * P
         ctx.sig["out"] = out
         ctx.sig["tp_gr"] = np.maximum(0, 20 * np.log10(np.maximum(np.abs(y).max(1), 1e-12) /
                                                          np.maximum(np.abs(out).max(1), 1e-12)))
