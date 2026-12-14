@@ -25,6 +25,9 @@ A contender may add "sweep": {"Style": ["Transparent", "Punchy", "Modern"]}: it 
 contender per combination (e.g. "prol2[Style=Punchy]"), so algorithms of one plugin can be compared
 against each other and against ours. See shootouts/*.json.
 "drive_scale": -1 drives a threshold-style control (e.g. Ozone's Threshold goes down as drive goes up).
+"drive_offset" is added after scaling, so a "@..." (normalised) control can be driven in dB, and a fixed
+output trim can be cancelled: the drive should equal the plugin's small-signal gain in dB, because the
+gain-reduction metrics assume it.
 Every render is also written to prints/<mix>__<contender>.wav for dragging into a session.
 `drive_fmt` "#..." passes display text for the plugin to parse; plain numbers are plugin units for
 our own plugin. Check the first render of each contender by ear and with --list-params: text parsing
@@ -108,13 +111,26 @@ def render(host, plugin, x, fs, params):
     return y
 
 
+def render_aligned(host, plugin, x, fs, params, pad_s=0.25):
+    """render(), then remove any latency the host missed. Some plugins (Ozone) only report a mode's
+    latency once audio is running, so their output comes back early or late by thousands of samples.
+    Silence on both sides means the shift never cuts into the signal."""
+    pad = int(pad_s * fs)
+    xp = np.pad(x, ((pad, pad), (0, 0)))
+    y = render(host, plugin, xp, fs, params)
+    c = sum(signal.correlate(y[:, k], xp[:, k], mode="full", method="fft") for k in range(2))
+    mid = len(xp) - 1                                          # index of zero lag
+    lag = int(np.argmax(c[mid - pad:mid + pad + 1])) - pad
+    return y[pad + lag:pad + lag + len(x)] if abs(lag) < pad else y[pad:pad + len(x)]
+
+
 def match(host, c, x, fs, target, lo=-6.0, hi=24.0, tol=0.05, iters=9):
     """Bisect the contender's drive so the output hits `target` LUFS-I."""
     best = None
     for _ in range(iters):
         mid = 0.5 * (lo + hi)
-        p = dict(c.get("params", {})); p[c["drive"]] = c.get("drive_fmt", "{:.2f}").format(mid * c.get("drive_scale", 1.0))
-        y = render(host, c["plugin"], x, fs, p)
+        p = dict(c.get("params", {})); p[c["drive"]] = c.get("drive_fmt", "{:.2f}").format(c.get("drive_offset", 0.0) + mid * c.get("drive_scale", 1.0))
+        y = render_aligned(host, c["plugin"], x, fs, p)
         L = lufs_i(y, fs)
         best = (mid, y, L)
         if abs(L - target) < tol:
