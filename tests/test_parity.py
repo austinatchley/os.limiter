@@ -22,9 +22,9 @@ COMBOS = [
     ["smoother.type=cascade", "smoother.order=3"], ["smoother.type=slew_jerk"],
     ["smoother.type=raised_cosine"], ["smoother.type=smoothstep"], ["smoother.type=none"],
     ["release.type=one_pole"], ["release.type=crest"],
-    ["window.type=none"], ["window.type=fixed"],
+    ["window.type=none"], ["window.type=fixed"], ["window.type=note"],
     ["linker.type=dual_mono"], ["linker.type=fixed"], ["linker.type=mid_weighted"],
-    ["detector.type=slope_predict"], ["tp.type=none"],
+    ["detector.type=slope_predict"], ["tp.type=none"], ["tp.type=hard_clip"],
 ]
 SIGNALS = ["mix_edm", "src_bass", "src_hats", "src_pad_wide"]
 NULL_LIMIT_DB = -100.0

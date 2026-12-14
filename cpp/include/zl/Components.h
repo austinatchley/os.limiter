@@ -161,6 +161,16 @@ struct FixedWindow {
     }
 };
 
+// AL-1-'Timing'-like: hold = fraction * (period of a fixed note) * amount.
+struct NoteWindow : FixedWindow {
+    void prepare(double fs, int n, double ch, const SlotConfig& c) { FixedWindow::prepare(fs, n, ch, c); configure(fs, ch, c); }
+    void configure(double fs, double ch, const SlotConfig& c) {
+        double ms = 1000.0 * c.get("fraction", 0.25) / c.get("note_hz", 30.87) * c.get("amount", macro(0.06, 1.0, false, ch));
+        W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
+        wMs = W * 1000.0 / fs;
+    }
+};
+
 struct LFTrackedWindow {
     Butter4LP lp; SlidingExtreme<true> sm[2];
     double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5;
@@ -359,6 +369,15 @@ struct NoTP {
     void reset() {}
     int latency() const { return 0; }
     double process(double&, double&, double) { return 0.0; }
+};
+
+// Sample-rate hard clip at the ceiling. Aliases and misses inter-sample peaks: comparison baseline only.
+struct HardClipTP : NoTP {
+    double process(double& l, double& r, double ceilingDb) {
+        double c = std::pow(10.0, ceilingDb / 20.0), pk = std::max({std::abs(l), std::abs(r), 1e-12});
+        l = std::clamp(l, -c, c); r = std::clamp(r, -c, c);
+        return std::max(0.0, 20 * std::log10(pk / c));
+    }
 };
 
 struct LookaheadHannTP {

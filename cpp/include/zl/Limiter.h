@@ -11,10 +11,10 @@ namespace zl {
 
 using DetectorV = std::variant<PeakDetector, SlopePredictDetector>;
 using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
-using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow>;
+using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow, NoteWindow>;
 using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
 using SmootherV = std::variant<CascadeSmoother, NoSmoother, SlewJerkSmoother, ShapedSmoother<0>, ShapedSmoother<1>>;
-using TPV       = std::variant<LookaheadHannTP, NoTP>;
+using TPV       = std::variant<LookaheadHannTP, NoTP, HardClipTP>;
 
 struct Config {
     double inputGainDb = 0, ceilingDb = -0.6, headroomDb = 0.3, character = 0.5;
@@ -69,7 +69,8 @@ public:
                                                       {"mid_weighted", [] { return LinkerV{MidWeightedLink{}}; }}});
         win_ = makeVariant<WindowV>(cfg.window.type, {{"lf_tracked", [] { return WindowV{LFTrackedWindow{}}; }},
                                                       {"none", [] { return WindowV{NoWindow{}}; }},
-                                                      {"fixed", [] { return WindowV{FixedWindow{}}; }}});
+                                                      {"fixed", [] { return WindowV{FixedWindow{}}; }},
+                                                      {"note", [] { return WindowV{NoteWindow{}}; }}});
         rel_ = makeVariant<ReleaseV>(cfg.release.type, {{"dual", [] { return ReleaseV{DualRelease{}}; }},
                                                         {"one_pole", [] { return ReleaseV{OnePoleRelease{}}; }},
                                                         {"crest", [] { return ReleaseV{CrestRelease{}}; }}});
@@ -79,7 +80,8 @@ public:
                                                           {"raised_cosine", [] { return SmootherV{ShapedSmoother<0>{}}; }},
                                                           {"smoothstep", [] { return SmootherV{ShapedSmoother<1>{}}; }}});
         tp_ = makeVariant<TPV>(cfg.tp.type, {{"lookahead_hann", [] { return TPV{LookaheadHannTP{}}; }},
-                                             {"none", [] { return TPV{NoTP{}}; }}});
+                                             {"none", [] { return TPV{NoTP{}}; }},
+                                             {"hard_clip", [] { return TPV{HardClipTP{}}; }}});
         auto prep = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, sc); }, var); };
         prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
         prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);
