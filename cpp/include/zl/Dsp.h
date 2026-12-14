@@ -84,22 +84,30 @@ inline double besselI0(double x) {
     return sum;
 }
 
+// scipy.signal.firwin(numtaps, cutoff, window=('kaiser', beta)) for a low-pass, cutoff relative to
+// Nyquist, scaled to unit DC gain.
+inline std::vector<double> firwinKaiser(int numtaps, double cutoff, double beta) {
+    const double alpha = 0.5 * (numtaps - 1), i0b = besselI0(beta);
+    std::vector<double> h(static_cast<size_t>(numtaps));
+    double sum = 0;
+    for (int i = 0; i < numtaps; ++i) {
+        double m = i - alpha, xs = cutoff * m;
+        double sinc = m == 0 ? 1.0 : std::sin(kPi * xs) / (kPi * xs);
+        double t = (i - alpha) / alpha;
+        double w = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - t * t))) / i0b;
+        h[static_cast<size_t>(i)] = cutoff * sinc * w;
+        sum += h[static_cast<size_t>(i)];
+    }
+    for (auto& v : h) v /= sum;
+    return h;
+}
+
 // The anti-alias FIR scipy.signal.resample_poly designs by default for the given rates:
 // firwin(20*r + 1, 1/r, window=('kaiser', 5.0)) * up, r = max(up, down). Centre tap = 10*r.
 inline std::vector<double> resamplePolyFir(int up, int down) {
-    const int r = std::max(up, down), half = 10 * r, n = 2 * half + 1;
-    const double fc = 1.0 / r, beta = 5.0, i0b = besselI0(beta);
-    std::vector<double> h(static_cast<size_t>(n));
-    double sum = 0;
-    for (int i = 0; i < n; ++i) {
-        double m = i - half, xs = fc * m;
-        double sinc = m == 0 ? 1.0 : std::sin(kPi * xs) / (kPi * xs);
-        double t = (i - half) / static_cast<double>(half);
-        double w = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - t * t))) / i0b;
-        h[static_cast<size_t>(i)] = fc * sinc * w;
-        sum += h[static_cast<size_t>(i)];
-    }
-    for (auto& v : h) v = v / sum * up;
+    const int r = std::max(up, down);
+    auto h = firwinKaiser(20 * r + 1, 1.0 / r, 5.0);
+    for (auto& v : h) v *= up;
     return h;
 }
 
