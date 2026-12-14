@@ -38,9 +38,11 @@ zlimiter/            Python reference: core (registry/chain), components, kernel
 presets/             JSON presets (recommended, recommended_dual, punchy, sub_safe, al1_style, classic)
 grids/               benchmark grids
 cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from zlimiter/tpfir.py
-cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders); zl_meter: C++ loudness/TP meter CLI
+cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders); zl_meter: C++ loudness/TP meter CLI;
+                     zl_bench: C++ port of the benchmark; zl_analyze: the analysis metrics on an in/out pair
+fixtures/            the synthetic corpus as WAV + manifest, and Python bench results the C++ bench must match
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
-plugin/              JUCE 8 plugin (VST3/AU/Standalone), zl_host_render (renders through the real binary),
+plugin/              JUCE 8 plugin (VST3/AU/Standalone), zl_host_render (renders through the real binary), zl_shootout,
                      zl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
 listening/           blind_test.html: blind MUSHRA-style rating + ABX, loudness-matched, CSV export
 tests/               pytest: properties (57), C++ parity (17), plugin parity (10), meters vs Python (15)
@@ -67,6 +69,8 @@ Benchmark your own material at equal loudness and render for blind listening:
 ```bash
 python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
 ```
+
+`cpp/build/zl_bench` takes the same arguments and writes the same files, several times faster. It reads WAV only (convert FLAC/AIFF first) and takes the synthetic corpus from `fixtures/corpus`. `tests/test_bench.py` checks it against stored Python results.
 
 Then open `listening/blind_test.html` in Chrome and pick `bench_out/renders`. Drop Pro-L 2 renders into `bench_out/renders/prol2/` with the same file names; render them from the sources in `bench_out/inputs/`.
 
@@ -97,7 +101,7 @@ WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 a
   ```
 
   ```bash
-  cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_plugin_selftest
+  cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_shootout zl_plugin_selftest
   ```
 
   Copy `plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3` into `C:\Program Files\Common Files\VST3`.
@@ -149,6 +153,14 @@ python -m zlimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/s
 `prints_song/prints/` then holds `song__<version>.wav` (24-bit by default) to drag into a session. `prints_song/renders/` feeds the blind test, and `prints_song/shootout.md` has the measurements.
 
 Check the parameter names and values against `--list-params` first, because value-text parsing is plugin-specific. `shootouts/self_test.json` runs the pipeline with only our plugin.
+
+`zl_shootout` is the same tool in C++ (same config files, options and outputs). It hosts the plugins in its own process, so on Windows it needs neither Python nor WSL path translation. Input files must be WAV, and without `--corpus` it uses the synthetic mixes in `fixtures/corpus`:
+
+```bash
+plugin/build/zl_shootout_artefacts/Release/zl_shootout shootouts/mastering_shootout_windows.json --corpus "C:/mixes/song.wav" --target -9 --out prints_song
+```
+
+`tests/test_shootout.py` checks it against the Python tool on `self_test.json`: identical renders and prints, same measurements.
 
 ## The interface
 

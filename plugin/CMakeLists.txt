@@ -39,6 +39,17 @@ endif()
 target_link_libraries(zl_host_render PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
   PUBLIC juce::juce_recommended_config_flags)
 
+# Loudness-matched shootout against other limiter plugins, hosted in-process (port of zlimiter/shootout.py)
+juce_add_console_app(zl_shootout PRODUCT_NAME "zl_shootout")
+target_sources(zl_shootout PRIVATE tools/Shootout.cpp)
+target_include_directories(zl_shootout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+target_compile_definitions(zl_shootout PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+if(APPLE)
+  target_compile_definitions(zl_shootout PRIVATE JUCE_PLUGINHOST_AU=1)
+endif()
+target_link_libraries(zl_shootout PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
+  PUBLIC juce::juce_recommended_config_flags)
+
 # Renders the editor, fed by a real audio file, to PNG (docs + visual regression)
 juce_add_console_app(zl_ui_snapshot PRODUCT_NAME "zl_ui_snapshot")
 target_sources(zl_ui_snapshot PRIVATE tools/UiSnapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)

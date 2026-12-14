@@ -171,6 +171,7 @@ def main():
     ap.add_argument("--out", default="shootout_out")
     ap.add_argument("--subtype", default="PCM_24", help="prints/ file format (FLOAT, PCM_24, ...)")
     ap.add_argument("--only", nargs="*", help="run only contenders whose name contains one of these")
+    ap.add_argument("--fixtures", help="take the synthetic mixes from this corpus fixture dir (fixtures/corpus)")
     a = ap.parse_args()
     cfg = json.load(open(a.config))
     if a.only:
@@ -180,7 +181,8 @@ def main():
     if a.corpus:
         items = C.load_files([os.path.expanduser(p) for p in a.corpus], kind="real")
     else:
-        items = {k: v for k, v in C.synth_items().items() if k.startswith("mix_")}
+        synth = C.load_fixtures(a.fixtures) if a.fixtures else C.synth_items()
+        items = {k: v for k, v in synth.items() if k.startswith("mix_")}
     items = C.normalise(items)
     fs = C.FS
 

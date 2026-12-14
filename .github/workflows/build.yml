@@ -17,7 +17,7 @@ jobs:
       - name: Configure plugin (fetches JUCE 8.0.4)
         run: cmake -S plugin -B plugin/build
       - name: Build plugin and tools
-        run: cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_plugin_selftest
+        run: cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_shootout zl_plugin_selftest
       - name: Plugin self-test
         run: plugin/build/zl_plugin_selftest_artefacts/Release/zl_plugin_selftest.exe
       - name: Host smoke test (list our own params)
@@ -29,6 +29,7 @@ jobs:
           Copy-Item -Recurse plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3 dist/
           Copy-Item plugin/build/OsLimiter_artefacts/Release/Standalone/os-limiter.exe dist/
           Copy-Item plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe dist/
+          Copy-Item plugin/build/zl_shootout_artefacts/Release/zl_shootout.exe dist/
       - uses: actions/upload-artifact@v4
         with:
           name: os-limiter-windows
