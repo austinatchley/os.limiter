@@ -39,7 +39,8 @@ presets/             JSON presets (recommended, recommended_dual, punchy, sub_sa
 grids/               benchmark grids
 cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from zlimiter/tpfir.py
 cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders); zl_meter: C++ loudness/TP meter CLI;
-                     zl_bench: C++ port of the benchmark; zl_analyze: the analysis metrics on an in/out pair
+                     zl_process: C++ port of the CLI (`python -m zlimiter`); zl_bench: C++ port of the benchmark;
+                     zl_analyze: the analysis metrics on an in/out pair
 fixtures/            the synthetic corpus as WAV + manifest, and Python bench results the C++ bench must match
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
 plugin/              JUCE 8 plugin (VST3/AU/Standalone), zl_host_render (renders through the real binary), zl_shootout,
@@ -63,6 +64,8 @@ python -m zlimiter mix.wav out.wav --preset presets/recommended.json --gain 2 --
 ```bash
 python -m zlimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
 ```
+
+`cpp/build/zl_process` takes the same arguments (WAV only) and gives the same output from the C++ engine.
 
 Benchmark your own material at equal loudness and render for blind listening:
 
