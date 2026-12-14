@@ -40,7 +40,9 @@ class TruePeakDetector(Component):
     DOC = ("4x polyphase true-peak in the stage-1 detector. align=True delays the audio by the "
            "interpolator latency (honest lookahead); align=False keeps zero latency but the "
            "detector is that many samples late.")
-    DEFAULTS = {"os": 4, "filter_latency": 6, "align": True}
+    # resample_poly's default filter spans +-10 input samples for any os, so its true lookahead is
+    # 10 (was reported as 6). With align=False a filter_latency < 10 would still read the future.
+    DEFAULTS = {"os": 4, "filter_latency": 10, "align": True}
 
     def process(self, ctx):
         n = len(ctx.x)

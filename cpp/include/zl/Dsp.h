@@ -73,6 +73,36 @@ struct Butter4LP {
     double process(double x) { return s[1].process(s[0].process(x)); }
 };
 
+// Modified Bessel function I0 (power series; converges fast for the beta values used here).
+inline double besselI0(double x) {
+    double sum = 1.0, term = 1.0, q = x * x / 4.0;
+    for (int k = 1; k < 500; ++k) {
+        term *= q / (static_cast<double>(k) * k);
+        sum += term;
+        if (term < sum * 1e-17) break;
+    }
+    return sum;
+}
+
+// The anti-alias FIR scipy.signal.resample_poly designs by default for the given rates:
+// firwin(20*r + 1, 1/r, window=('kaiser', 5.0)) * up, r = max(up, down). Centre tap = 10*r.
+inline std::vector<double> resamplePolyFir(int up, int down) {
+    const int r = std::max(up, down), half = 10 * r, n = 2 * half + 1;
+    const double fc = 1.0 / r, beta = 5.0, i0b = besselI0(beta);
+    std::vector<double> h(static_cast<size_t>(n));
+    double sum = 0;
+    for (int i = 0; i < n; ++i) {
+        double m = i - half, xs = fc * m;
+        double sinc = m == 0 ? 1.0 : std::sin(kPi * xs) / (kPi * xs);
+        double t = (i - half) / static_cast<double>(half);
+        double w = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - t * t))) / i0b;
+        h[static_cast<size_t>(i)] = fc * sinc * w;
+        sum += h[static_cast<size_t>(i)];
+    }
+    for (auto& v : h) v = v / sum * up;
+    return h;
+}
+
 // Fixed-length delay line (stereo, double).
 class DelayLine {
 public:

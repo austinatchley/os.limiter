@@ -9,7 +9,7 @@
 
 namespace zl {
 
-using DetectorV = std::variant<PeakDetector, SlopePredictDetector>;
+using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector>;
 using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
 using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow, NoteWindow>;
 using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
@@ -37,7 +37,7 @@ struct Config {
         SlotConfig* s = slot(k.substr(0, dot));
         std::string p = k.substr(dot + 1);
         if (p == "type") { if (v != s->type) { s->type = v; s->v.clear(); } }
-        else s->v[p] = std::stod(v);
+        else s->v[p] = v == "true" ? 1.0 : v == "false" ? 0.0 : std::stod(v);   // JSON booleans, as in Python
     }
     SlotConfig* slot(const std::string& n) {
         if (n == "detector") return &detector;
@@ -62,7 +62,8 @@ public:
         cfg_ = cfg; fs_ = fs; maxBlock_ = maxBlock;
         double ch = std::clamp(cfg.character, 0.0, 1.0);
         det_ = makeVariant<DetectorV>(cfg.detector.type, {{"peak", [] { return DetectorV{PeakDetector{}}; }},
-                                                          {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }}});
+                                                          {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }},
+                                                          {"true_peak", [] { return DetectorV{TruePeakDetector{}}; }}});
         lnk_ = makeVariant<LinkerV>(cfg.linker.type, {{"correlation", [] { return LinkerV{CorrelationLink{}}; }},
                                                       {"dual_mono", [] { return LinkerV{DualMonoLink{}}; }},
                                                       {"fixed", [] { return LinkerV{FixedLink{}}; }},

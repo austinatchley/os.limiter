@@ -25,6 +25,8 @@ COMBOS = [
     ["window.type=none"], ["window.type=fixed"], ["window.type=note"],
     ["linker.type=dual_mono"], ["linker.type=fixed"], ["linker.type=mid_weighted"],
     ["detector.type=slope_predict"], ["tp.type=none"], ["tp.type=hard_clip"],
+    ["detector.type=true_peak"], ["detector.type=true_peak", "detector.align=false"],
+    ["detector.type=true_peak", "detector.os=8", "character=0.2"],
 ]
 SIGNALS = ["mix_edm", "src_bass", "src_hats", "src_pad_wide"]
 NULL_LIMIT_DB = -100.0

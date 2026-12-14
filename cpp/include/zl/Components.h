@@ -68,6 +68,75 @@ struct SlopePredictDetector {
     }
 };
 
+// Polyphase upsampler identical to scipy.signal.resample_poly(x, os, 1) with its default filter,
+// run as a stream. resample_poly is zero-phase: output phase p of sample n needs x[n-10 .. n+10],
+// so up(n) is produced kLookahead samples late, from the newest 2*kLookahead+1 inputs.
+struct PolyUpsampler {
+    static constexpr int kLookahead = 10;                      // half-length / os, for every os
+    int os = 4;
+    std::vector<double> h;                                     // resamplePolyFir(os, 1)
+    std::array<std::vector<double>, 2> hist;                   // ring, newest at pos
+    int pos = 0, len = 2 * kLookahead + 1;
+    void prepare(int os_) {
+        os = std::max(1, os_); h = resamplePolyFir(os, 1);
+        for (auto& v : hist) v.assign(static_cast<size_t>(len), 0.0);
+        reset();
+    }
+    void reset() { for (auto& v : hist) std::fill(v.begin(), v.end(), 0.0); pos = 0; }
+    void push(double l, double r) { pos = (pos + len - 1) % len; hist[0][(size_t)pos] = l; hist[1][(size_t)pos] = r; }
+    double delayed(int ch) const { return hist[(size_t)ch][(size_t)((pos + kLookahead) % len)]; }   // x[n]
+    // phase p of up(n), n = newest - kLookahead
+    double phase(int ch, int p) const {
+        double s = 0; const auto& x = hist[(size_t)ch];
+        for (int j = 0; j < len; ++j) {
+            int k = os * j + p;
+            if (k >= static_cast<int>(h.size())) break;
+            s += h[(size_t)k] * x[(size_t)((pos + j) % len)];
+        }
+        return s;
+    }
+};
+
+// 4x (os) true peak in the stage-1 detector: max over the interpolated phases of this and the
+// previous sample, and |x|. align=1 delays the whole chain by the interpolator lookahead (10
+// samples) so detector and audio stay aligned; align=0 keeps the audio undelayed and the detector
+// filter_latency (>= 10) samples late. Mirrors zlimiter/components.py TruePeakDetector.
+struct TruePeakDetector {
+    PolyUpsampler up; bool align = true; int shift = 0;        // extra det delay when !align
+    double prevTp[2]{}; int64_t t = 0;
+    std::array<std::vector<double>, 2> detRing; int dpos = 0;
+    void prepare(double, int, double, const SlotConfig& c) {
+        up.prepare(static_cast<int>(c.get("os", 4)));
+        align = c.get("align", 1.0) != 0.0;
+        shift = std::max(0, static_cast<int>(c.get("filter_latency", PolyUpsampler::kLookahead)) - PolyUpsampler::kLookahead);
+        for (auto& v : detRing) v.assign(static_cast<size_t>(shift + 1), 0.0);
+        reset();
+    }
+    void configure(double, double, const SlotConfig&) {}
+    void reset() {
+        up.reset(); prevTp[0] = prevTp[1] = 0; t = 0; dpos = 0;
+        for (auto& v : detRing) std::fill(v.begin(), v.end(), 0.0);
+    }
+    int latency() const { return align ? PolyUpsampler::kLookahead : 0; }
+    void process(Block& b) {
+        const int L = PolyUpsampler::kLookahead, R = shift + 1;
+        for (int i = 0; i < b.n; ++i, ++t) {
+            up.push(b.x[0][i], b.x[1][i]);
+            const bool valid = t >= L;                         // n = t - L >= 0
+            dpos = (dpos + 1) % R;
+            for (int ch = 0; ch < 2; ++ch) {
+                double tp = 0, xn = valid ? up.delayed(ch) : 0.0;
+                if (valid) for (int p = 0; p < up.os; ++p) tp = std::max(tp, std::abs(up.phase(ch, p)));
+                double v = std::max({tp, prevTp[ch], std::abs(xn)});
+                prevTp[ch] = tp;
+                double det = valid ? dbOver(v, b.thrDb) : 0.0;
+                if (align) { b.det[ch][i] = det; b.x[ch][i] = xn; }
+                else { detRing[(size_t)ch][(size_t)dpos] = det; b.det[ch][i] = detRing[(size_t)ch][(size_t)((dpos + 1) % R)]; }
+            }
+        }
+    }
+};
+
 // ===================================================================================== linkers
 inline void applyLink(Block& b, int i, double lam) {
     double mx = std::max(b.det[0][i], b.det[1][i]);

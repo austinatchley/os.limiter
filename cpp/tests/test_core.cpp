@@ -53,9 +53,13 @@ int main() {
     auto x = testSignal(N, 1);
     const char* combos[][2] = {{"smoother.type", "cascade"}, {"smoother.type", "slew_jerk"}, {"smoother.type", "smoothstep"},
                                {"release.type", "crest"}, {"release.type", "one_pole"}, {"detector.type", "slope_predict"},
-                               {"window.type", "fixed"}, {"linker.type", "dual_mono"}};
+                               {"window.type", "fixed"}, {"linker.type", "dual_mono"}, {"window.type", "note"},
+                               {"detector.type", "true_peak"}, {"detector.align", "false"},
+                               {"tp.type", "hard_clip"}};
     for (auto& kv : combos) {
-        zl::Config cfg; cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
+        zl::Config cfg;
+        if (std::string(kv[0]) == "detector.align") cfg.set("detector.type=true_peak");   // align=false variant
+        cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
         // 1) block-size invariance
         std::vector<float> refL, refR;
         { zl::Limiter lim; lim.prepare(48000, 4096, cfg); render(lim, x, 4096, refL, refR); }
