@@ -21,11 +21,11 @@ struct Block {
     int n = 0;
     double thrDb = 0, ceilingDb = 0;
     std::array<std::vector<double>, 2> x, det, link, hold, env, gr;  // [ch][i]
-    std::vector<double> lambda, windowMs;
+    std::vector<double> lambda, windowMs, tpGr;
     void prepare(int maxBlock) {
         for (auto* a : {&x, &det, &link, &hold, &env, &gr})
             for (auto& v : *a) v.assign(maxBlock, 0.0);
-        lambda.assign(maxBlock, 0.0); windowMs.assign(maxBlock, 0.0);
+        lambda.assign(maxBlock, 0.0); windowMs.assign(maxBlock, 0.0); tpGr.assign(maxBlock, 0.0);
     }
 };
 

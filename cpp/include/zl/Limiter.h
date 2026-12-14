@@ -138,7 +138,8 @@ public:
                 double l = b.x[0][i] * std::pow(10.0, -b.gr[0][i] / 20.0);
                 double r = b.x[1][i] * std::pow(10.0, -b.gr[1][i] / 20.0);
                 maxGr_ = std::max({maxGr_, b.gr[0][i], b.gr[1][i]});
-                maxTpGr_ = std::max(maxTpGr_, tp.process(l, r, cfg_.ceilingDb));
+                b.tpGr[i] = tp.process(l, r, cfg_.ceilingDb);
+                maxTpGr_ = std::max(maxTpGr_, b.tpGr[i]);
                 L[i] = static_cast<float>(l); R[i] = static_cast<float>(r);
             }
         }, tp_);
@@ -149,6 +150,9 @@ public:
     double maxTpGr() const { return maxTpGr_; }
     // last-sample internal state, for UI readouts (0 if the slot does not produce it)
     double lastLambda() const { return blk_.n ? blk_.lambda[blk_.n - 1] : 0.0; }
+    // TP-stage gain reduction (dB) of the last processed block, per output sample
+    const double* tpGrTrace() const { return blk_.tpGr.data(); }
+    int detectorLatency() const { int l = 0; std::visit([&](auto& c) { l = c.latency(); }, det_); return l; }
     // stage-1 gain reduction (dB) of the last processed block, per channel
     const double* grTrace(int ch) const { return blk_.gr[ch & 1].data(); }
     double lastWindowMs() const { return blk_.n ? blk_.windowMs[blk_.n - 1] : 0.0; }
