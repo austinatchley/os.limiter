@@ -16,14 +16,14 @@ Every `[slot]` holds a swappable component:
 
 | Slot | Variants (★ = recommended) |
 |---|---|
-| detector | ★`peak`, `slope_predict`, `true_peak` (Python only) |
+| detector | ★`peak`, `slope_predict`, `true_peak` (4x interpolated; adds 10 samples of latency) |
 | linker | ★`correlation` (AL-1-style thr/min/max/slope), `dual_mono`, `fixed`, `mid_weighted` |
-| window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note` (Python only), `none` |
+| window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note`, `none` |
 | release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
 | smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
-| tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (Python, for comparison) |
+| tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (for comparison) |
 
-`python -m zlimiter.bench list` prints them all with one-line descriptions.
+`python -m zlimiter.bench list` prints them all with one-line descriptions. Every component exists in both the Python reference and the C++ engine; the plugin's dev switches expose smoother, release and window.
 
 **Adding a variant:**
 
@@ -183,7 +183,7 @@ plugin/build/zl_ui_snapshot_artefacts/Release/zl_ui_snapshot mix.wav docs/plugin
 
 ## Results so far (synthetic corpus; provisional until run on your mixes)
 
-These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. All 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference.
+These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. At this drive, all 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference (re-measured after the true-peak FIR fix, with `zl_bench`: worst −0.62 on 4×, −0.63 on 16×). At much heavier drive the 16× reference can read above the ceiling; see [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 | preset | drive | punch | sub H3 (41 Hz) | sub IMD | SMPTE IMD | image wander |
 |---|---|---|---|---|---|---|
