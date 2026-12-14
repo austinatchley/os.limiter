@@ -363,9 +363,9 @@ class SoftClipOSTP(Component):
 
 @register("tp", "lookahead_hann")
 class LookaheadHannTP(Component):
-    DOC = ("Strict: causal 4x TP detector (sidechain only, shared 48-tap FIR) -> sliding min over "
+    DOC = ("Strict: causal 4x TP detector (sidechain only, shared 96-tap FIR) -> sliding min over "
            "La -> Hann FIR. Gain is provably <= required at every detected point; audio never "
-           "passes through OS filters. Latency = La-1 + 6.")
+           "passes through OS filters. Latency = La-1 + 12.")
     DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 1.5, "hf_hz": 19000.0, "hf_ms": 2.0}
 
     def process(self, ctx):

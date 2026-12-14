@@ -69,6 +69,15 @@ def test_ceiling_edge_signals(kind):
         assert true_peak_ref_db(y) <= CEIL + 0.05, "continuous-time reference"
 
 
+def test_tp_interpolator_is_flat():
+    """Passband ripple is detector error: it must be far smaller than the TP stage's 0.05 dB guard."""
+    from scipy import signal
+    from zlimiter.tpfir import OS, tp_fir
+    f = np.linspace(20, 20000, 2000)
+    H = np.abs(signal.freqz(tp_fir(), worN=2 * np.pi * f / (48000 * OS))[1]) / OS
+    assert np.max(np.abs(20 * np.log10(H))) < 0.01
+
+
 @pytest.mark.parametrize("combo", STAGE1, ids=lambda d: "-".join(d.values()))
 def test_ceiling_all_stage1_variants(combo):
     """Whatever stage 1 does, the TP stage guarantees the ceiling."""

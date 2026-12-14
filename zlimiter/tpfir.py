@@ -4,14 +4,16 @@ import numpy as np
 from scipy import signal
 
 OS = 4
-TAPS = 96              # 24 taps/phase equiripple: matches a 4x BS.1770 meter's accuracy
+TAPS = 96              # 24 taps/phase equiripple, passband flat to +-0.003 dB
 DELAY = 12             # ceil((TAPS-1)/(2*OS)) base-rate samples
 
 
 def tp_fir(os_=OS, taps=TAPS):
-    # flat to 21.5 kHz, stop from 26 kHz (at 48k base rate x4)
+    # Flat to 20 kHz, stop from 28 kHz (at 48k base rate x4). Passband ripple is detector error: a dip
+    # under-reads peaks and lets them over the ceiling, so it must stay well inside the TP stage's
+    # guard_db. The wide transition buys that; content above 20 kHz is covered by the HF guard.
     fs_up = 48000.0 * os_
-    return signal.remez(taps, [0, 21500, 26000, fs_up / 2], [1, 0], weight=[1, 10], fs=fs_up) * os_
+    return signal.remez(taps, [0, 20000, 28000, fs_up / 2], [1, 0], weight=[1, 1], fs=fs_up) * os_
 
 
 def emit_header(path):

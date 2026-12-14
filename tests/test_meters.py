@@ -10,6 +10,7 @@ BIN = os.path.join(ROOT, "cpp", "build", "zl_meter")
 
 @pytest.fixture(scope="module")
 def build():
+    os.makedirs(os.path.dirname(BIN), exist_ok=True)
     subprocess.check_call(["g++", "-std=c++17", "-O2", "-I", os.path.join(ROOT, "cpp", "include"),
                            os.path.join(ROOT, "cpp", "tools", "zl_meter.cpp"), "-o", BIN])
 
