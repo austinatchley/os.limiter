@@ -151,3 +151,18 @@ def test_bass_aware_threshold():
         assert abs(ctx.sig["bass"][fs:].mean() - want) < 0.02
         _, ref = Chain({"detector": {"type": "peak"}, "headroom_db": 0.3 - 1.3 * (1 - want)}).process(x, fs, return_ctx=True)
         assert np.allclose(ctx.sig["det"][:, fs:], ref.sig["det"][:, fs:], atol=0.05)
+
+
+def test_non_finite_input_is_silence_not_poison():
+    """#12: a NaN/inf burst from upstream is treated as silence; output stays finite and the
+    limiter keeps working afterwards (the C++ engine does the same, see cpp/tests/test_core.cpp)."""
+    fs = 48000
+    t = np.arange(fs) / fs
+    x = np.stack([1.8 * np.sin(2 * np.pi * 55 * t)] * 2, axis=1)
+    x[1000:1064] = np.nan
+    x[2000:2010, 0] = np.inf
+    x[3000:3010, 1] = -np.inf
+    y = Chain({"input_gain_db": 0}).process(x, fs)
+    assert np.all(np.isfinite(y))
+    assert np.max(np.abs(y[fs // 2:])) > 10 ** (-3 / 20)          # recovered
+    assert 20 * np.log10(np.max(np.abs(y))) <= -0.6 + 1e-6

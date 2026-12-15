@@ -51,7 +51,7 @@ private:
             if (s[i] == '\\') {
                 char e = s[++i];
                 if (e == 'n') out += '\n'; else if (e == 't') out += '\t'; else if (e == 'u') {
-                    unsigned cp = std::stoul(s.substr(i + 1, 4), nullptr, 16); i += 4;
+                    unsigned cp = static_cast<unsigned>(std::stoul(s.substr(i + 1, 4), nullptr, 16)); i += 4;
                     if (cp < 0x80) out += static_cast<char>(cp);
                     else if (cp < 0x800) { out += static_cast<char>(0xC0 | (cp >> 6)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
                     else { out += static_cast<char>(0xE0 | (cp >> 12)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }

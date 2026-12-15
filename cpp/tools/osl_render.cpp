@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < n; ++i) { out.d[2 * i] = L[i + lat]; out.d[2 * i + 1] = R[i + lat]; }
         writeWav(argv[2], out);
         std::fprintf(stderr, "latency %d samples, max GR %.2f dB, max TP-GR %.2f dB, realtime x%.0f\n",
-                     lat, lim.maxGr(), lim.maxTpGr(), (n / static_cast<double>(in.fs)) / secs);
+                     lat, lim.maxGr(), lim.maxTpGr(), (static_cast<double>(n) / static_cast<double>(in.fs)) / secs);
     } catch (const std::exception& e) { std::cerr << "error: " << e.what() << "\n"; return 2; }
     return 0;
 }
