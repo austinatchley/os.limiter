@@ -1,4 +1,4 @@
-// zl::Meters - real-time-safe metering: BS.1770-4 loudness (momentary / short-term / gated
+// osl::Meters - real-time-safe metering: BS.1770-4 loudness (momentary / short-term / gated
 // integrated) and a 4x true-peak meter. No allocation after prepare().
 #pragma once
 #include <array>
@@ -6,10 +6,10 @@
 #include "Dsp.h"
 #include "TpFir.h"
 
-namespace zl {
+namespace osl {
 
 // K-weighting (pre-filter shelf + RLB high-pass) for any sample rate - same formulas as
-// zlimiter/analysis.py::_k_sos, so the C++ and Python meters agree.
+// oslimiter/analysis.py::_k_sos, so the C++ and Python meters agree.
 inline void kWeighting(double fs, Biquad& shelf, Biquad& hp) {
     double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
     double K = std::tan(kPi * f0 / fs), Vh = std::pow(10.0, G / 20), Vb = std::pow(Vh, 0.4996667741545416);
@@ -110,4 +110,4 @@ private:
     std::array<std::array<double, P>, 2> h_{}; int pos_ = 0; double held_ = 0;
 };
 
-}  // namespace zl
+}  // namespace osl

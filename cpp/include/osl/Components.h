@@ -1,5 +1,5 @@
-// zl::Components - swappable stage implementations. Each mirrors the Python kernel of the same
-// name in zlimiter/components.py + kernels.py; tests/test_parity.py nulls them against each other.
+// osl::Components - swappable stage implementations. Each mirrors the Python kernel of the same
+// name in oslimiter/components.py + kernels.py; tests/test_parity.py nulls them against each other.
 //
 // Contract: every component has
 //   void prepare(double fs, int maxBlock, double character, const SlotConfig&)  // may allocate
@@ -15,17 +15,17 @@
 #include "Dsp.h"
 #include "TpFir.h"
 
-namespace zl {
+namespace osl {
 
 struct Block {
     int n = 0;
     double thrDb = 0, ceilingDb = 0;
     std::array<std::vector<double>, 2> x, det, link, hold, env, gr;  // [ch][i]
-    std::vector<double> lambda, windowMs;
+    std::vector<double> lambda, windowMs, tpGr;
     void prepare(int maxBlock) {
         for (auto* a : {&x, &det, &link, &hold, &env, &gr})
             for (auto& v : *a) v.assign(maxBlock, 0.0);
-        lambda.assign(maxBlock, 0.0); windowMs.assign(maxBlock, 0.0);
+        lambda.assign(maxBlock, 0.0); windowMs.assign(maxBlock, 0.0); tpGr.assign(maxBlock, 0.0);
     }
 };
 
@@ -64,6 +64,75 @@ struct SlopePredictDetector {
                 b.det[ch][i] = std::max(0.0, edb + std::min(cap, m * dsm[ch]) - b.thrDb);
             }
             first = false;
+        }
+    }
+};
+
+// Polyphase upsampler identical to scipy.signal.resample_poly(x, os, 1) with its default filter,
+// run as a stream. resample_poly is zero-phase: output phase p of sample n needs x[n-10 .. n+10],
+// so up(n) is produced kLookahead samples late, from the newest 2*kLookahead+1 inputs.
+struct PolyUpsampler {
+    static constexpr int kLookahead = 10;                      // half-length / os, for every os
+    int os = 4;
+    std::vector<double> h;                                     // resamplePolyFir(os, 1)
+    std::array<std::vector<double>, 2> hist;                   // ring, newest at pos
+    int pos = 0, len = 2 * kLookahead + 1;
+    void prepare(int os_) {
+        os = std::max(1, os_); h = resamplePolyFir(os, 1);
+        for (auto& v : hist) v.assign(static_cast<size_t>(len), 0.0);
+        reset();
+    }
+    void reset() { for (auto& v : hist) std::fill(v.begin(), v.end(), 0.0); pos = 0; }
+    void push(double l, double r) { pos = (pos + len - 1) % len; hist[0][(size_t)pos] = l; hist[1][(size_t)pos] = r; }
+    double delayed(int ch) const { return hist[(size_t)ch][(size_t)((pos + kLookahead) % len)]; }   // x[n]
+    // phase p of up(n), n = newest - kLookahead
+    double phase(int ch, int p) const {
+        double s = 0; const auto& x = hist[(size_t)ch];
+        for (int j = 0; j < len; ++j) {
+            int k = os * j + p;
+            if (k >= static_cast<int>(h.size())) break;
+            s += h[(size_t)k] * x[(size_t)((pos + j) % len)];
+        }
+        return s;
+    }
+};
+
+// 4x (os) true peak in the stage-1 detector: max over the interpolated phases of this and the
+// previous sample, and |x|. align=1 delays the whole chain by the interpolator lookahead (10
+// samples) so detector and audio stay aligned; align=0 keeps the audio undelayed and the detector
+// filter_latency (>= 10) samples late. Mirrors oslimiter/components.py TruePeakDetector.
+struct TruePeakDetector {
+    PolyUpsampler up; bool align = true; int shift = 0;        // extra det delay when !align
+    double prevTp[2]{}; int64_t t = 0;
+    std::array<std::vector<double>, 2> detRing; int dpos = 0;
+    void prepare(double, int, double, const SlotConfig& c) {
+        up.prepare(static_cast<int>(c.get("os", 4)));
+        align = c.get("align", 1.0) != 0.0;
+        shift = std::max(0, static_cast<int>(c.get("filter_latency", PolyUpsampler::kLookahead)) - PolyUpsampler::kLookahead);
+        for (auto& v : detRing) v.assign(static_cast<size_t>(shift + 1), 0.0);
+        reset();
+    }
+    void configure(double, double, const SlotConfig&) {}
+    void reset() {
+        up.reset(); prevTp[0] = prevTp[1] = 0; t = 0; dpos = 0;
+        for (auto& v : detRing) std::fill(v.begin(), v.end(), 0.0);
+    }
+    int latency() const { return align ? PolyUpsampler::kLookahead : 0; }
+    void process(Block& b) {
+        const int L = PolyUpsampler::kLookahead, R = shift + 1;
+        for (int i = 0; i < b.n; ++i, ++t) {
+            up.push(b.x[0][i], b.x[1][i]);
+            const bool valid = t >= L;                         // n = t - L >= 0
+            dpos = (dpos + 1) % R;
+            for (int ch = 0; ch < 2; ++ch) {
+                double tp = 0, xn = valid ? up.delayed(ch) : 0.0;
+                if (valid) for (int p = 0; p < up.os; ++p) tp = std::max(tp, std::abs(up.phase(ch, p)));
+                double v = std::max({tp, prevTp[ch], std::abs(xn)});
+                prevTp[ch] = tp;
+                double det = valid ? dbOver(v, b.thrDb) : 0.0;
+                if (align) { b.det[ch][i] = det; b.x[ch][i] = xn; }
+                else { detRing[(size_t)ch][(size_t)dpos] = det; b.det[ch][i] = detRing[(size_t)ch][(size_t)((dpos + 1) % R)]; }
+            }
         }
     }
 };
@@ -158,6 +227,16 @@ struct FixedWindow {
             for (int ch = 0; ch < 2; ++ch) b.hold[ch][i] = sm[ch].push(b.link[ch][i], W);
             b.windowMs[i] = wMs;
         }
+    }
+};
+
+// AL-1-'Timing'-like: hold = fraction * (period of a fixed note) * amount.
+struct NoteWindow : FixedWindow {
+    void prepare(double fs, int n, double ch, const SlotConfig& c) { FixedWindow::prepare(fs, n, ch, c); configure(fs, ch, c); }
+    void configure(double fs, double ch, const SlotConfig& c) {
+        double ms = 1000.0 * c.get("fraction", 0.25) / c.get("note_hz", 30.87) * c.get("amount", macro(0.06, 1.0, false, ch));
+        W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
+        wMs = W * 1000.0 / fs;
     }
 };
 
@@ -361,6 +440,69 @@ struct NoTP {
     double process(double&, double&, double) { return 0.0; }
 };
 
+// Sample-rate hard clip at the ceiling. Aliases and misses inter-sample peaks: comparison baseline only.
+struct HardClipTP : NoTP {
+    double process(double& l, double& r, double ceilingDb) {
+        double c = std::pow(10.0, ceilingDb / 20.0), pk = std::max({std::abs(l), std::abs(r), 1e-12});
+        l = std::clamp(l, -c, c); r = std::clamp(r, -c, c);
+        return std::max(0.0, 20 * std::log10(pk / c));
+    }
+};
+
+// 4x oversampled tanh soft-knee clip in the audio path: resample_poly up, shape, resample_poly
+// down (both scipy default filters), streamed. Latency 2 * 10 samples. Can exceed the ceiling:
+// comparison baseline. Mirrors oslimiter/components.py SoftClipOSTP.
+struct SoftClipOSTP {
+    static constexpr int L = PolyUpsampler::kLookahead;
+    PolyUpsampler up; std::vector<double> hd;                  // down filter, resamplePolyFir(1, os)
+    std::array<std::vector<double>, 2> u; int upos = 0, ulen = 1;   // shaped upsampled ring, newest at upos
+    std::array<std::vector<double>, 2> yd; int ypos = 0;      // y delayed 2L (for the GR readout)
+    double kneeDb = 0.3, guardDb = 0.05;
+    void prepare(double, int, double, const SlotConfig& c) {
+        up.prepare(static_cast<int>(c.get("os", 4)));
+        hd = resamplePolyFir(1, up.os);
+        ulen = static_cast<int>(hd.size()) + up.os - 1;
+        for (auto& v : u) v.assign(static_cast<size_t>(ulen), 0.0);
+        for (auto& v : yd) v.assign(2 * L + 1, 0.0);
+        configure(0, 0, c); reset();
+    }
+    void configure(double, double, const SlotConfig& c) { kneeDb = c.get("knee_db", 0.3); guardDb = c.get("guard_db", 0.05); }
+    void reset() {
+        up.reset(); upos = ypos = 0;
+        for (auto& v : u) std::fill(v.begin(), v.end(), 0.0);
+        for (auto& v : yd) std::fill(v.begin(), v.end(), 0.0);
+    }
+    int latency() const { return 2 * L; }
+    double process(double& l, double& r, double ceilingDb) {
+        const double k = std::pow(10.0, (ceilingDb - kneeDb) / 20), c = std::pow(10.0, (ceilingDb - guardDb) / 20);
+        up.push(l, r);
+        // shaped up(n - L): os new samples, oldest phase first so the newest lands at upos
+        for (int p = 0; p < up.os; ++p) {
+            upos = (upos + ulen - 1) % ulen;
+            for (int ch = 0; ch < 2; ++ch) {
+                double v = up.phase(ch, p), a = std::abs(v);
+                double s = a > k ? k + (c - k) * std::tanh((a - k) / (c - k)) : a;
+                u[(size_t)ch][(size_t)upos] = v > 0 ? s : (v < 0 ? -s : 0.0);
+            }
+        }
+        // down: out(n - 2L) = sum_m hd[m] * u[os*(n-2L) + 10*os - m]; that index is phase 0 of the
+        // newest up block, i.e. offset os-1 from the newest ring entry
+        double o[2];
+        for (int ch = 0; ch < 2; ++ch) {
+            double s = 0; const auto& uu = u[(size_t)ch];
+            for (size_t m = 0; m < hd.size(); ++m) s += hd[m] * uu[(size_t)((upos + up.os - 1 + (int)m) % ulen)];
+            o[ch] = s;
+        }
+        // |y(n - 2L)| for the gain-reduction readout
+        ypos = (ypos + 1) % (2 * L + 1);
+        yd[0][(size_t)ypos] = l; yd[1][(size_t)ypos] = r;
+        int rd = (ypos + 1) % (2 * L + 1);
+        double yin = std::max({std::abs(yd[0][(size_t)rd]), std::abs(yd[1][(size_t)rd]), 1e-12});
+        l = o[0]; r = o[1];
+        return std::max(0.0, 20 * std::log10(yin / std::max({std::abs(o[0]), std::abs(o[1]), 1e-12})));
+    }
+};
+
 struct LookaheadHannTP {
     // Causal polyphase TP detector -> sliding min (La) -> Hann FIR (La); audio delayed D+La-1.
     static constexpr int P = tpfir::kTaps / tpfir::kOS;
@@ -435,4 +577,4 @@ struct LookaheadHannTP {
     }
 };
 
-}  // namespace zl
+}  // namespace osl

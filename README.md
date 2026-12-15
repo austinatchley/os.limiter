@@ -16,32 +16,35 @@ Every `[slot]` holds a swappable component:
 
 | Slot | Variants (★ = recommended) |
 |---|---|
-| detector | ★`peak`, `slope_predict`, `true_peak` (Python only) |
+| detector | ★`peak`, `slope_predict`, `true_peak` (4x interpolated; adds 10 samples of latency) |
 | linker | ★`correlation` (AL-1-style thr/min/max/slope), `dual_mono`, `fixed`, `mid_weighted` |
-| window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note` (Python only), `none` |
+| window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note`, `none` |
 | release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
 | smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
-| tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (Python, for comparison) |
+| tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (for comparison) |
 
-`python -m zlimiter.bench list` prints them all with one-line descriptions.
+`python -m oslimiter.bench list` prints them all with one-line descriptions. Every component exists in both the Python reference and the C++ engine; the plugin's dev switches expose smoother, release and window.
 
 **Adding a variant:**
 
-1. Write a class in `zlimiter/components.py` decorated with `@register(slot, name)`. It's then available to presets, the CLI and the benchmark.
+1. Write a class in `oslimiter/components.py` decorated with `@register(slot, name)`. It's then available to presets, the CLI and the benchmark.
 2. Benchmark it.
-3. If it earns its place, port it to `cpp/include/zl/Components.h` and add it to the slot's `std::variant` in `Limiter.h`. `tests/test_parity.py` will tell you when the port is exact.
+3. If it earns its place, port it to `cpp/include/osl/Components.h` and add it to the slot's `std::variant` in `Limiter.h`. `tests/test_parity.py` will tell you when the port is exact.
 
 ## Layout
 
 ```
-zlimiter/            Python reference: core (registry/chain), components, kernels (numba), analysis, corpus, bench
+oslimiter/           Python reference: core (registry/chain), components, kernels (numba), analysis, corpus, bench
 presets/             JSON presets (recommended, recommended_dual, punchy, sub_safe, al1_style, classic)
 grids/               benchmark grids
-cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from zlimiter/tpfir.py
-cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders); zl_meter: C++ loudness/TP meter CLI
+cpp/include/osl/     header-only C++17 engine (no JUCE dependency); TpFir.h is generated from oslimiter/tpfir.py
+cpp/tools/           osl_render: offline renderer (parity, CPU, batch renders); osl_meter: C++ loudness/TP meter CLI;
+                     osl_process: C++ port of the CLI (`python -m oslimiter`); osl_bench: C++ port of the benchmark;
+                     osl_analyze: the analysis metrics on an in/out pair
+fixtures/            the synthetic corpus as WAV + manifest, and Python bench results the C++ bench must match
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
-plugin/              JUCE 8 plugin (VST3/AU/Standalone), zl_host_render (renders through the real binary),
-                     zl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
+plugin/              JUCE 8 plugin (VST3/AU/Standalone), osl_host_render (renders through the real binary), osl_shootout,
+                     osl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
 listening/           blind_test.html: blind MUSHRA-style rating + ABX, loudness-matched, CSV export
 tests/               pytest: properties (57), C++ parity (17), plugin parity (10), meters vs Python (15)
 DESIGN.md            DSP research and rationale; TESTING.md: the full agentic + human test plan
@@ -55,25 +58,29 @@ pip install numpy scipy soundfile numba pandas tabulate pytest
 ```
 
 ```bash
-python -m zlimiter mix.wav out.wav --preset presets/recommended.json --gain 2 --null removed.wav --gr gr.wav
+python -m oslimiter mix.wav out.wav --preset presets/recommended.json --gain 2 --null removed.wav --gr gr.wav
 ```
 
 ```bash
-python -m zlimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
+python -m oslimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
 ```
+
+`cpp/build/osl_process` takes the same arguments (WAV only) and gives the same output from the C++ engine.
 
 Benchmark your own material at equal loudness and render for blind listening:
 
 ```bash
-python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
 ```
+
+`cpp/build/osl_bench` takes the same arguments and writes the same files, several times faster. It reads WAV only (convert FLAC/AIFF first) and takes the synthetic corpus from `fixtures/corpus`. `tests/test_bench.py` checks it against stored Python results.
 
 Then open `listening/blind_test.html` in Chrome and pick `bench_out/renders`. Drop Pro-L 2 renders into `bench_out/renders/prol2/` with the same file names; render them from the sources in `bench_out/inputs/`.
 
 Build and test the C++ engine:
 
 ```bash
-cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j && cpp/build/zl_tests
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j && cpp/build/osl_tests
 ```
 
 ```bash
@@ -90,22 +97,22 @@ cmake -S plugin -B plugin/build -DCMAKE_BUILD_TYPE=Release && cmake --build plug
 
 WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 and Ozone can't load it. The rule:
 
-- **Build the plugin and `zl_host_render` natively on Windows.** Either download them ready-built (GitHub → Actions → latest `build` run → `os-limiter-windows` artifact), or build with Visual Studio 2022 (Desktop C++ workload) and CMake:
+- **Build the plugin and `osl_host_render` natively on Windows.** Either download them ready-built (GitHub → Actions → latest `build` run → `os-limiter-windows` artifact), or build with Visual Studio 2022 (Desktop C++ workload) and CMake:
 
   ```bash
   cmake -S plugin -B plugin/build
   ```
 
   ```bash
-  cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone zl_host_render zl_plugin_selftest
+  cmake --build plugin/build --config Release --parallel --target OsLimiter_VST3 OsLimiter_Standalone osl_host_render osl_shootout osl_plugin_selftest
   ```
 
   Copy `plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3` into `C:\Program Files\Common Files\VST3`.
-- **Python can run in WSL or in Windows.** From WSL, the shootout calls the Windows `zl_host_render.exe` and converts every path for it. Keep the repo on the Windows drive (for example `C:\dev\os.limiter`, which is `/mnt/c/dev/os.limiter` in WSL) so both sides see the same files.
+- **Python can run in WSL or in Windows.** From WSL, the shootout calls the Windows `osl_host_render.exe` and converts every path for it. Keep the repo on the Windows drive (for example `C:\dev\os.limiter`, which is `/mnt/c/dev/os.limiter` in WSL) so both sides see the same files.
 - Use `shootouts/mastering_shootout_windows.json`. Its plugin paths are the standard `C:\Program Files\Common Files\VST3\...` locations; confirm them and the parameter names with:
 
   ```bash
-  ./plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe "C:\Program Files\Common Files\VST3\FabFilter Pro-L 2.vst3" --list-params
+  ./plugin/build/osl_host_render_artefacts/Release/osl_host_render.exe "C:\Program Files\Common Files\VST3\FabFilter Pro-L 2.vst3" --list-params
   ```
 
 - In WSL, the Python tests that compile C++ (`test_parity`, `test_meters`) use the Linux toolchain as usual, so `pytest` works there.
@@ -126,29 +133,37 @@ Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
 
 - **Presets**: eight factory presets: Default, Transparent, Punchy, Sub-Safe, Streaming -1 dBTP, Wide Image, Locked Image and Vintage Smooth. They are also exposed to hosts as programs. Presets never touch Input gain, so browsing them never jumps the level. Use **SAVE** to name a user preset inline. User presets are `.oslpreset` XML files in the user app-data folder (`~/Library/Application Support/os.10/os.limiter/Presets` on macOS); the menu can reveal it. A `*` marks edited settings.
 - **A/B**: two complete snapshots, Input gain included. Click the other letter to switch; `A → B` copies the active side over. Both slots and the preset name are saved with the session. Older sessions load unchanged.
-- `zl_plugin_selftest` checks presets, A/B and state round-trips on the real processor.
+- `osl_plugin_selftest` checks presets, A/B and state round-trips on the real processor.
 
 ## Shootout against other limiters (Pro-L 2, ...)
 
-`zlimiter/shootout.py` renders any VST3/AU (AU on macOS) through `zl_host_render`. It drives each contender to the same integrated LUFS by bisecting that plugin's own gain parameter, then measures every render black-box (TP 4x/16x, PLR, punch, estimated gain modulation and image wander). The renders go in the layout `listening/blind_test.html` reads. A `sweep` entry turns one plugin into several contenders, for example every Pro-L 2 style:
+`oslimiter/shootout.py` renders any VST3/AU (AU on macOS) through `osl_host_render`. It drives each contender to the same integrated LUFS by bisecting that plugin's own gain parameter, then measures every render black-box (TP 4x/16x, PLR, punch, estimated gain modulation and image wander). The renders go in the layout `listening/blind_test.html` reads. A `sweep` entry turns one plugin into several contenders, for example every Pro-L 2 style:
 
 ```bash
-plugin/build/zl_host_render_artefacts/Release/zl_host_render "/Library/Audio/Plug-Ins/VST3/FabFilter Pro-L 2.vst3" --list-params
+plugin/build/osl_host_render_artefacts/Release/osl_host_render "/Library/Audio/Plug-Ins/VST3/FabFilter Pro-L 2.vst3" --list-params
 ```
 
 ```bash
-python -m zlimiter.shootout shootouts/prol2_styles.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
+python -m oslimiter.shootout shootouts/prol2_styles.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
 ```
 
 For one mix in every version (os.limiter at three Character settings, all eight Pro-L 2 styles, Ozone 11 Maximizer IRC modes), all matched to the same loudness:
 
 ```bash
-python -m zlimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/song.wav --target -9 --out prints_song
+python -m oslimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/song.wav --target -9 --out prints_song
 ```
 
 `prints_song/prints/` then holds `song__<version>.wav` (24-bit by default) to drag into a session. `prints_song/renders/` feeds the blind test, and `prints_song/shootout.md` has the measurements.
 
 Check the parameter names and values against `--list-params` first, because value-text parsing is plugin-specific. `shootouts/self_test.json` runs the pipeline with only our plugin.
+
+`osl_shootout` is the same tool in C++ (same config files, options and outputs). It hosts the plugins in its own process, so on Windows it needs neither Python nor WSL path translation. Input files must be WAV, and without `--corpus` it uses the synthetic mixes in `fixtures/corpus`:
+
+```bash
+plugin/build/osl_shootout_artefacts/Release/osl_shootout shootouts/mastering_shootout_windows.json --corpus "C:/mixes/song.wav" --target -9 --out prints_song
+```
+
+`tests/test_shootout.py` checks it against the Python tool on `self_test.json`: identical renders and prints, same measurements.
 
 ## The interface
 
@@ -163,12 +178,12 @@ Every number on the panel is measured, not estimated:
 Re-render the screenshot from any audio file (on Linux, run under Xvfb):
 
 ```bash
-plugin/build/zl_ui_snapshot_artefacts/Release/zl_ui_snapshot mix.wav docs/plugin_ui.png 8 2 character=50
+plugin/build/osl_ui_snapshot_artefacts/Release/osl_ui_snapshot mix.wav docs/plugin_ui.png 8 2 character=50
 ```
 
 ## Results so far (synthetic corpus; provisional until run on your mixes)
 
-These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. All 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference.
+These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. At this drive, all 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference (re-measured after the true-peak FIR fix, with `osl_bench`: worst −0.62 on 4×, −0.63 on 16×). At much heavier drive the 16× reference can read above the ceiling; see [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 | preset | drive | punch | sub H3 (41 Hz) | sub IMD | SMPTE IMD | image wander |
 |---|---|---|---|---|---|---|

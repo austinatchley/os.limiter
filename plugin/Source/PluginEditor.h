@@ -6,10 +6,10 @@
 
 // Fixed-aspect, freely scalable editor: everything is laid out at a 980x520 design size inside
 // `Body`, which the editor scales with an affine transform.
-class ZLLimiterEditor : public juce::AudioProcessorEditor, private juce::Timer {
+class OsLimiterEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:
-    explicit ZLLimiterEditor(ZLLimiterProcessor&);
-    ~ZLLimiterEditor() override;
+    explicit OsLimiterEditor(OsLimiterProcessor&);
+    ~OsLimiterEditor() override;
     void paint(juce::Graphics&) override {}
     void resized() override;
 
@@ -18,10 +18,10 @@ public:
 
 private:
     struct Body : juce::Component {
-        explicit Body(ZLLimiterProcessor&);
+        explicit Body(OsLimiterProcessor&);
         void paint(juce::Graphics&) override;
         void resized() override;
-        ZLLimiterProcessor& proc;
+        OsLimiterProcessor& proc;
         ui::Knob gain{"Input"}, ceiling{"Ceiling"}, character{"", "TRANSIENT", "SUB-SAFE"};
         std::unique_ptr<ui::KeySelector> link;
         ui::PresetBar presetBar{proc.presets};
@@ -40,7 +40,7 @@ private:
     void updateResponse();   // message thread: run a private engine on a test burst
     juce::String responseKey;
 
-    ZLLimiterProcessor& proc;
+    OsLimiterProcessor& proc;
     ui::LookAndFeel lnf;
     Body body;
     juce::TooltipWindow tips{this, 600};

@@ -14,7 +14,7 @@ static const char* kReleaseIds[] = {"one_pole", "dual", "crest"};
 static const juce::StringArray kWindow{"LF tracked", "None", "Fixed"};
 static const char* kWindowIds[] = {"lf_tracked", "none", "fixed"};
 
-juce::AudioProcessorValueTreeState::ParameterLayout ZLLimiterProcessor::createLayout() {
+juce::AudioProcessorValueTreeState::ParameterLayout OsLimiterProcessor::createLayout() {
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
     p.push_back(std::make_unique<AudioParameterFloat>(ParameterID{ids::gain, 1}, "Input", NormalisableRange<float>(-12.f, 24.f, 0.01f), 0.f,
@@ -35,30 +35,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout ZLLimiterProcessor::createLa
     return {p.begin(), p.end()};
 }
 
-ZLLimiterProcessor::ZLLimiterProcessor()
+OsLimiterProcessor::OsLimiterProcessor()
     : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true)
                                       .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      // "ZL" is the saved-state tag: changing it breaks existing DAW sessions.
       apvts(*this, nullptr, "ZL", createLayout()) {
     for (auto* id : {&ids::smoother, &ids::release, &ids::window}) apvts.addParameterListener(*id, this);
     startTimerHz(4);   // message-thread garbage collection of retired engines
 }
 
-void ZLLimiterProcessor::timerCallback() { delete retired_.exchange(nullptr, std::memory_order_acq_rel); }
+void OsLimiterProcessor::timerCallback() { delete retired_.exchange(nullptr, std::memory_order_acq_rel); }
 
-ZLLimiterProcessor::~ZLLimiterProcessor() {
+OsLimiterProcessor::~OsLimiterProcessor() {
     stopTimer();
     for (auto* id : {&ids::smoother, &ids::release, &ids::window}) apvts.removeParameterListener(*id, this);
     delete pending_.exchange(nullptr);
     delete retired_.exchange(nullptr);
 }
 
-bool ZLLimiterProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
+bool OsLimiterProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     auto out = l.getMainOutputChannelSet();
     return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono()) && out == l.getMainInputChannelSet();
 }
 
-zl::Config ZLLimiterProcessor::buildConfig() const {
-    zl::Config c;
+osl::Config OsLimiterProcessor::buildConfig() const {
+    osl::Config c;
     auto choice = [&](const juce::String& id) { return static_cast<int>(apvts.getRawParameterValue(id)->load()); };
     c.detector = {"peak", {}};
     c.linker = {"correlation", {{"min", 0.5}, {"max", 1.0}}};   // keys primed -> live link changes are RT-safe
@@ -74,26 +75,26 @@ zl::Config ZLLimiterProcessor::buildConfig() const {
     return c;
 }
 
-void ZLLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
+void OsLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     fs_ = sampleRate; maxBlock_ = std::max(16, samplesPerBlock);
     delete pending_.exchange(nullptr);
-    active_ = std::make_unique<zl::Limiter>();
+    active_ = std::make_unique<osl::Limiter>();
     active_->prepare(fs_, maxBlock_, buildConfig());
     lastChar_ = -1; lastGain_ = lastCeil_ = -1000; lastLink_ = -1;
     setLatencySamples(active_->latency());
     loud_.prepare(fs_); tpMeter_.reset();    // identical for every engine variant (TP stage only)
 }
 
-void ZLLimiterProcessor::parameterChanged(const juce::String&, float) { triggerAsyncUpdate(); }
+void OsLimiterProcessor::parameterChanged(const juce::String&, float) { triggerAsyncUpdate(); }
 
-void ZLLimiterProcessor::handleAsyncUpdate() {
+void OsLimiterProcessor::handleAsyncUpdate() {
     delete retired_.exchange(nullptr);
-    auto fresh = std::make_unique<zl::Limiter>();
+    auto fresh = std::make_unique<osl::Limiter>();
     fresh->prepare(fs_, maxBlock_, buildConfig());
     delete pending_.exchange(fresh.release());   // if one was still pending, drop it
 }
 
-void ZLLimiterProcessor::applyLiveParams(zl::Limiter& lim) {
+void OsLimiterProcessor::applyLiveParams(osl::Limiter& lim) {
     float ch = apvts.getRawParameterValue(ids::character)->load();
     float g = apvts.getRawParameterValue(ids::gain)->load();
     float c = apvts.getRawParameterValue(ids::ceiling)->load();
@@ -107,7 +108,7 @@ void ZLLimiterProcessor::applyLiveParams(zl::Limiter& lim) {
     if (ch != lastChar_) { lim.setCharacter(ch / 100.0); lastChar_ = ch; }
 }
 
-void ZLLimiterProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiBuffer&) {
+void OsLimiterProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiBuffer&) {
     juce::ScopedNoDenormals noDenormals;
     // pick up a rebuilt engine only when the retired slot is free: the audio thread never frees
     if (retired_.load(std::memory_order_acquire) == nullptr)
@@ -147,7 +148,7 @@ void ZLLimiterProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiB
 
 // State = the parameter tree, plus the preset name and both A/B slots as extra children. Older
 // states (the bare parameter tree) load unchanged.
-void ZLLimiterProcessor::getStateInformation(juce::MemoryBlock& dest) {
+void OsLimiterProcessor::getStateInformation(juce::MemoryBlock& dest) {
     auto live = apvts.copyState();
     auto root = live.createCopy();
     root.setProperty("preset", presets.isModified() ? juce::String() : presets.currentName(), nullptr);
@@ -155,7 +156,7 @@ void ZLLimiterProcessor::getStateInformation(juce::MemoryBlock& dest) {
     if (auto xml = root.createXml()) copyXmlToBinary(*xml, dest);
 }
 
-void ZLLimiterProcessor::setStateInformation(const void* data, int size) {
+void OsLimiterProcessor::setStateInformation(const void* data, int size) {
     if (auto xml = getXmlFromBinary(data, size))
         if (xml->hasTagName(apvts.state.getType())) {
             auto root = juce::ValueTree::fromXml(*xml);
@@ -169,6 +170,6 @@ void ZLLimiterProcessor::setStateInformation(const void* data, int size) {
     triggerAsyncUpdate();
 }
 
-juce::AudioProcessorEditor* ZLLimiterProcessor::createEditor() { return new ZLLimiterEditor(*this); }
+juce::AudioProcessorEditor* OsLimiterProcessor::createEditor() { return new OsLimiterEditor(*this); }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ZLLimiterProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new OsLimiterProcessor(); }

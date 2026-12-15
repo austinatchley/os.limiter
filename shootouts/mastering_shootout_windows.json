@@ -1,24 +1,103 @@
 {
-  "_comment": "Windows paths (works from Windows Python or WSL). Confirm names with: zl_host_render.exe '<plugin>' --list-params, then fix params/sweep values to match exactly.",
-  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe",
+  "_comment": "Windows paths (works from Windows Python or WSL). Calibrated against Pro-L 2 and Ozone 9 by rendering a quiet signal: Pro-L's Output Level text must not have a 'dB' suffix (it parses to -30), and Ozone 9 misparses negative text and mode names, so it uses normalised values (threshold and ceiling are -20..0 dB; modes are in menu order). Drive = small-signal gain in dB.",
+  "host": "plugin/build/osl_host_render_artefacts/Release/osl_host_render.exe",
   "contenders": {
     "os.limiter": {
       "plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",
-      "drive": "Input", "drive_fmt": "{:.2f}",
-      "params": {"Ceiling": "-0.6"},
-      "sweep": {"Character": [20, 50, 85]}
+      "drive": "Input",
+      "drive_fmt": "{:.2f}",
+      "params": {
+        "Ceiling": "-0.6"
+      },
+      "sweep": {
+        "Character": [
+          20,
+          50,
+          85
+        ]
+      }
     },
     "prol2": {
-      "plugin": "C:\\Program Files\\Common Files\\VST3\\FabFilter Pro-L 2.vst3",
-      "drive": "Gain", "drive_fmt": "#{:+.2f} dB",
-      "params": {"Output Level": "#-0.6 dB", "True Peak Limiting": "#On"},
-      "sweep": {"Style": ["Transparent", "Punchy", "Dynamic", "Allround", "Aggressive", "Modern", "Bus", "Safe"]}
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\FabFilter\\FabFilter Pro-L 2.vst3",
+      "drive": "Gain",
+      "drive_fmt": "#{:+.2f} dB",
+      "params": {
+        "Output Level": "#-0.6",
+        "True Peak Limiting": "#On"
+      },
+      "sweep": {
+        "Style": [
+          "Transparent",
+          "Punchy",
+          "Dynamic",
+          "Allround",
+          "Aggressive",
+          "Modern",
+          "Bus",
+          "Safe"
+        ]
+      },
+      "drive_offset": 0.6
     },
-    "ozone11": {
-      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 11 Maximizer.vst3",
-      "drive": "Threshold", "drive_fmt": "#{:.2f} dB", "drive_scale": -1,
-      "params": {"Ceiling": "#-0.6 dB", "True Peak": "#On"},
-      "sweep": {"IRC Mode": ["IRC I", "IRC II", "IRC III", "IRC IV", "IRC LL"]}
+    "ozone9 IRC I": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 9 Maximizer.vst3",
+      "drive": "MAX: Threshold",
+      "drive_fmt": "@{:.5f}",
+      "drive_scale": -0.05,
+      "drive_offset": 0.97,
+      "params": {
+        "MAX: Ceiling": "@0.97",
+        "MAX: True Peak Limiting": "@1",
+        "MAX: Mode": "@0"
+      }
+    },
+    "ozone9 IRC II": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 9 Maximizer.vst3",
+      "drive": "MAX: Threshold",
+      "drive_fmt": "@{:.5f}",
+      "drive_scale": -0.05,
+      "drive_offset": 0.97,
+      "params": {
+        "MAX: Ceiling": "@0.97",
+        "MAX: True Peak Limiting": "@1",
+        "MAX: Mode": "@0.25"
+      }
+    },
+    "ozone9 IRC III": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 9 Maximizer.vst3",
+      "drive": "MAX: Threshold",
+      "drive_fmt": "@{:.5f}",
+      "drive_scale": -0.05,
+      "drive_offset": 0.97,
+      "params": {
+        "MAX: Ceiling": "@0.97",
+        "MAX: True Peak Limiting": "@1",
+        "MAX: Mode": "@0.5"
+      }
+    },
+    "ozone9 IRC IV": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 9 Maximizer.vst3",
+      "drive": "MAX: Threshold",
+      "drive_fmt": "@{:.5f}",
+      "drive_scale": -0.05,
+      "drive_offset": 0.97,
+      "params": {
+        "MAX: Ceiling": "@0.97",
+        "MAX: True Peak Limiting": "@1",
+        "MAX: Mode": "@0.75"
+      }
+    },
+    "ozone9 IRC LL": {
+      "plugin": "C:\\Program Files\\Common Files\\VST3\\iZotope\\Ozone 9 Maximizer.vst3",
+      "drive": "MAX: Threshold",
+      "drive_fmt": "@{:.5f}",
+      "drive_scale": -0.05,
+      "drive_offset": 0.97,
+      "params": {
+        "MAX: Ceiling": "@0.97",
+        "MAX: True Peak Limiting": "@1",
+        "MAX: Mode": "@1"
+      }
     }
   }
 }

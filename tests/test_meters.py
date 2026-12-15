@@ -1,17 +1,18 @@
-"""C++ loudness / true-peak meters (cpp/include/zl/Meters.h) vs the Python reference."""
+"""C++ loudness / true-peak meters (cpp/include/osl/Meters.h) vs the Python reference."""
 import os, subprocess, sys, tempfile
 import numpy as np, pytest, soundfile as sf
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from zlimiter import corpus as C  # noqa: E402
-from zlimiter.analysis import lufs_i, true_peak_db  # noqa: E402
-BIN = os.path.join(ROOT, "cpp", "build", "zl_meter")
+from oslimiter import corpus as C  # noqa: E402
+from oslimiter.analysis import lufs_i, true_peak_db  # noqa: E402
+BIN = os.path.join(ROOT, "cpp", "build", "osl_meter")
 
 
 @pytest.fixture(scope="module")
 def build():
+    os.makedirs(os.path.dirname(BIN), exist_ok=True)
     subprocess.check_call(["g++", "-std=c++17", "-O2", "-I", os.path.join(ROOT, "cpp", "include"),
-                           os.path.join(ROOT, "cpp", "tools", "zl_meter.cpp"), "-o", BIN])
+                           os.path.join(ROOT, "cpp", "tools", "osl_meter.cpp"), "-o", BIN])
 
 
 @pytest.mark.parametrize("name", ["mix_edm", "mix_acoustic", "src_vocal", "src_kick", "src_pad_wide"])

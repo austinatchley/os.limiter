@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from zlimiter import corpus as C  # noqa: E402
-from zlimiter.analysis import true_peak_db, true_peak_ref_db  # noqa: E402
-from zlimiter import components  # noqa: E402,F401  (populates REGISTRY)
-from zlimiter.core import REGISTRY, Chain  # noqa: E402
+from oslimiter import corpus as C  # noqa: E402
+from oslimiter.analysis import true_peak_db, true_peak_ref_db  # noqa: E402
+from oslimiter import components  # noqa: E402,F401  (populates REGISTRY)
+from oslimiter.core import REGISTRY, Chain  # noqa: E402
 
 FS = C.FS
 CEIL = -0.6
@@ -67,6 +67,15 @@ def test_ceiling_edge_signals(kind):
     if kind != "silence":
         assert true_peak_db(y) <= CEIL + TOL
         assert true_peak_ref_db(y) <= CEIL + 0.05, "continuous-time reference"
+
+
+def test_tp_interpolator_is_flat():
+    """Passband ripple is detector error: it must be far smaller than the TP stage's 0.05 dB guard."""
+    from scipy import signal
+    from oslimiter.tpfir import OS, tp_fir
+    f = np.linspace(20, 20000, 2000)
+    H = np.abs(signal.freqz(tp_fir(), worN=2 * np.pi * f / (48000 * OS))[1]) / OS
+    assert np.max(np.abs(20 * np.log10(H))) < 0.01
 
 
 @pytest.mark.parametrize("combo", STAGE1, ids=lambda d: "-".join(d.values()))

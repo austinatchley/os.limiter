@@ -40,7 +40,17 @@ class TruePeakDetector(Component):
     DOC = ("4x polyphase true-peak in the stage-1 detector. align=True delays the audio by the "
            "interpolator latency (honest lookahead); align=False keeps zero latency but the "
            "detector is that many samples late.")
-    DEFAULTS = {"os": 4, "filter_latency": 6, "align": True}
+    # resample_poly's default filter spans +-10 input samples for any os, so its true lookahead is
+    # 10 (was reported as 6). With align=False a filter_latency < 10 would still read the future.
+    # filter_latency is the detector's lateness with align=False; align=True always delays the
+    # audio by the filter's own lookahead.
+    DEFAULTS = {"os": 4, "filter_latency": 10, "align": True}
+    LOOKAHEAD = 10
+
+    def input_delay(self):
+        # align=True: downstream stages see the audio LOOKAHEAD samples late, exactly as in the
+        # streaming C++ engine (matters for stages with start-up state, e.g. lf_tracked).
+        return self.LOOKAHEAD if self.p["align"] else 0
 
     def process(self, ctx):
         n = len(ctx.x)
@@ -51,7 +61,10 @@ class TruePeakDetector(Component):
         tp = np.maximum(tp, np.abs(ctx.x))
         det = _db_over(tp.T, ctx.thr_db)
         if self.p["align"]:
-            self.latency = int(self.p["filter_latency"])
+            d = self.LOOKAHEAD
+            self.latency = d
+            ctx.x = _shift_late(ctx.x.T, d).T
+            det = _shift_late(det, d)
         else:
             det = _shift_late(det, int(self.p["filter_latency"]))
         ctx.sig["det"] = det
@@ -344,18 +357,22 @@ class HardClipTP(Component):
 @register("tp", "softclip_os")
 class SoftClipOSTP(Component):
     DOC = "Oversampled C2 tanh soft-knee clip in the audio path. ~Zero lookahead; can exceed ceiling."
-    DEFAULTS = {"os": 4, "knee_db": 0.3, "guard_db": 0.05, "filter_latency": 12}
+    DEFAULTS = {"os": 4, "knee_db": 0.3, "guard_db": 0.05}
+    PAD = 10   # resample_poly's default filters span +-10 input samples (up) and +-10 (down)
 
     def process(self, ctx):
         y = ctx.sig["y"]
         n = len(y)
         k = 10 ** ((ctx.ceiling_db - self.p["knee_db"]) / 20)
         c = 10 ** ((ctx.ceiling_db - self.p["guard_db"]) / 20)
-        up = signal.resample_poly(y, self.p["os"], 1, axis=0)
+        # zero-pad both ends so the oversampled signal near the edges is the real (zero-extended)
+        # one, as a streaming implementation sees it; resample_poly alone treats it as zero there
+        P = self.PAD
+        up = signal.resample_poly(np.pad(y, ((P, P), (0, 0))), int(self.p["os"]), 1, axis=0)
         a = np.abs(up)
         up = np.sign(up) * np.where(a > k, k + (c - k) * np.tanh((a - k) / (c - k)), a)
-        out = signal.resample_poly(up, 1, self.p["os"], axis=0)[:n]
-        self.latency = int(self.p["filter_latency"])
+        out = signal.resample_poly(up, 1, int(self.p["os"]), axis=0)[P:P + n]
+        self.latency = 2 * P
         ctx.sig["out"] = out
         ctx.sig["tp_gr"] = np.maximum(0, 20 * np.log10(np.maximum(np.abs(y).max(1), 1e-12) /
                                                          np.maximum(np.abs(out).max(1), 1e-12)))
@@ -363,9 +380,9 @@ class SoftClipOSTP(Component):
 
 @register("tp", "lookahead_hann")
 class LookaheadHannTP(Component):
-    DOC = ("Strict: causal 4x TP detector (sidechain only, shared 48-tap FIR) -> sliding min over "
+    DOC = ("Strict: causal 4x TP detector (sidechain only, shared 96-tap FIR) -> sliding min over "
            "La -> Hann FIR. Gain is provably <= required at every detected point; audio never "
-           "passes through OS filters. Latency = La-1 + 6.")
+           "passes through OS filters. Latency = La-1 + 12.")
     DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 1.5, "hf_hz": 19000.0, "hf_ms": 2.0}
 
     def process(self, ctx):

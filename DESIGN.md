@@ -1,13 +1,13 @@
 # Zero-Lookahead Mastering Limiter — DSP Research, Prototype Notes & JUCE Plan
 
 > **Status (component rewrite):** this document is the original research write-up. Since then:
-> - The prototype is now the component framework in `zlimiter/`, with a bit-exact C++ engine (`cpp/`) and a JUCE plugin (`plugin/`). See README.md.
+> - The prototype is now the component framework in `oslimiter/`, with a bit-exact C++ engine (`cpp/`) and a JUCE plugin (`plugin/`). See README.md.
 > - The strict TP stage now uses a **96-tap equiripple** 4x detector (flat to 21.5 kHz; the 48/64-tap designs under-read near-Nyquist peaks) plus an **HF-adaptive guard** (up to 1.5 dB extra margin in proportion to energy above 19 kHz). Total latency is 35 samples (0.73 ms) at 48 kHz.
 > - The benchmark picked a **one-pole release + 3-pole cascade** as the recommended default (§1.1 and §1.2 still describe the alternatives).
 > - TESTING.md holds the full agentic and human test plan.
 
 
-Companion to `zl_limiter.py`. Scope: 1.5–2 dB GR, -7 to -12 LUFS, -0.6 dBTP ceiling.
+Companion to `os_limiter.py`. Scope: 1.5–2 dB GR, -7 to -12 LUFS, -0.6 dBTP ceiling.
 
 ---
 
@@ -111,9 +111,9 @@ Auto (AL-1-style Threshold/Min/Max/Slope): `λ = min + (max − min) · clamp((�
 
 ```bash
 pip install numpy scipy soundfile numba     # numba optional, ~50x faster
-python zl_limiter.py mix.wav out.wav --gain 2.0 --ceiling -0.6 --character 50 --link auto \
+python os_limiter.py mix.wav out.wav --gain 2.0 --ceiling -0.6 --character 50 --link auto \
        --null-out removed.wav --gr-out gr.wav
-python zl_limiter.py --compare out.wav prol2_render.wav --null-out diff.wav
+python os_limiter.py --compare out.wav prol2_render.wav --null-out diff.wav
 ```
 
 * Prints BS.1770 LUFS-I, sample peak, true peak (4×), GR statistics, median window and mean auto-link.
@@ -129,7 +129,7 @@ python zl_limiter.py --compare out.wav prol2_render.wav --null-out diff.wav
 ### 3.1 Classes
 
 ```
-ZLLimiterProcessor : juce::AudioProcessor
+OsLimiterProcessor : juce::AudioProcessor
  ├─ APVTS params: inGain, ceiling, character, linkMode, linkAmt, tpMode
  ├─ PrimaryLimiter         // stage 1, per-sample, no lookahead
  │    ├─ LfWavelengthTracker   (IIR LP + zero-crossing state)

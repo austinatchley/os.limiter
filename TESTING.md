@@ -23,10 +23,10 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 
 ```bash
 python -m pytest tests -q                       # L1 + L2 (+ plugin parity if built), ~30 s
-cpp/build/zl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
-python -m zlimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
-python -m zlimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
-python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
+python -m oslimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
+python -m oslimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
+python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
 pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limiter.vst3"
 ```
 
@@ -47,7 +47,7 @@ pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limit
 | Check | Pass criterion | Current |
 |---|---|---|
 | C++ engine vs Python reference, 17 component combos × 4 signals, block size 333 | null < −100 dB | **−152 dB** (float32 rounding) |
-| VST3 binary (via `zl_host_render`) vs engine, 10 parameter/engine settings | null < −120 dB | **−157 dB or better** |
+| VST3 binary (via `osl_host_render`) vs engine, 10 parameter/engine settings | null < −120 dB | **−157 dB or better** |
 | Block-size invariance (1, 7, 64, 333, 1024 vs 4096) | bit-identical | pass |
 | Heap allocations on the audio thread, including live knob moves | 0 (counted via `operator new`) | 0 |
 | Random automation fuzz (Character + Input every block) | finite, TP ≤ ceiling | −0.77 dBTP |
@@ -55,7 +55,7 @@ pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limit
 
 **Rule: DSP changes land in Python first, then C++.** Parity must stay < −100 dB, so the benchmark results always describe the shipped code.
 
-### A3. L3: Objective benchmark (`zlimiter/bench.py`)
+### A3. L3: Objective benchmark (`oslimiter/bench.py`)
 
 Every combination is run **at equal loudness** (`--iso`: drive is adjusted per signal until LUFS-I matches the baseline). That way, quality is compared at the loudness you'd actually deliver.
 
@@ -100,7 +100,7 @@ An agent (or a scheduled job) can iterate safely like this:
 2. Run L1 and L2. Any failure ⇒ reject.
 3. Run `bench ofat` with `--iso` on the full corpus, including real material.
 4. Accept only if the change is **Pareto-improving** over the current recommended preset and no metric regresses beyond a noise threshold (±0.05 LU, ±1 dB on distortion metrics).
-5. Port to C++, then re-run parity, `zl_tests` and pluginval.
+5. Port to C++, then re-run parity, `osl_tests` and pluginval.
 6. Render the candidate plus the incumbent for human round **H2**. **No change ships on metrics alone.**
 
 ---
@@ -111,12 +111,12 @@ An agent (or a scheduled job) can iterate safely like this:
 
 - Calibrated monitoring, fixed level (e.g. 79–83 dB SPL C-weighted for pink noise at −20 dBFS RMS). Don't touch the volume during a round.
 - Use `listening/blind_test.html` (open in Chrome; pick the `renders` folder). It plays all variants in sync, loudness-matched, shuffled behind letters, and exports a CSV.
-- Generate material: `python -m zlimiter.bench preset presets/*.json --iso --render 6 --corpus ... --stems ...`. This writes `bench_out/renders/<variant>/<clip>.wav` plus a `_reference` folder (unlimited input at the same loudness).
+- Generate material: `python -m oslimiter.bench preset presets/*.json --iso --render 6 --corpus ... --stems ...`. This writes `bench_out/renders/<variant>/<clip>.wav` plus a `_reference` folder (unlimited input at the same loudness).
 - **Add Pro-L 2:** render the same clips through Pro-L 2, with:
   - the same ceiling (−0.6, TP on) and the same output LUFS;
   - style Transparent/Modern, plus one Aggressive/Safe pass;
   - output saved as `renders/prol2_<style>/<clip>.wav`;
-  - the bench's normalised inputs as the source (`--render` writes them to `bench_out/inputs/`; keep them out of `renders/`). For sample-accurate nulls as well, align with `python legacy/zl_limiter_v1.py --compare`.
+  - the bench's normalised inputs as the source (`--render` writes them to `bench_out/inputs/`; keep them out of `renders/`). For sample-accurate nulls as well, align with `python legacy/os_limiter_v1.py --compare`.
 
 ### B1. H1: Calibration and sanity (5 min)
 

@@ -1,4 +1,4 @@
-// zl::Limiter - the chain. Slots hold std::variant<...> of components; std::visit happens once
+// osl::Limiter - the chain. Slots hold std::variant<...> of components; std::visit happens once
 // per slot per block, so swapping costs nothing per sample. Config keys mirror the Python
 // presets / `--set` syntax: "character", "input_gain_db", "smoother.type", "smoother.order", ...
 #pragma once
@@ -7,14 +7,14 @@
 
 #include "Components.h"
 
-namespace zl {
+namespace osl {
 
-using DetectorV = std::variant<PeakDetector, SlopePredictDetector>;
+using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector>;
 using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
-using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow>;
+using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow, NoteWindow>;
 using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
 using SmootherV = std::variant<CascadeSmoother, NoSmoother, SlewJerkSmoother, ShapedSmoother<0>, ShapedSmoother<1>>;
-using TPV       = std::variant<LookaheadHannTP, NoTP>;
+using TPV       = std::variant<LookaheadHannTP, NoTP, HardClipTP, SoftClipOSTP>;
 
 struct Config {
     double inputGainDb = 0, ceilingDb = -0.6, headroomDb = 0.3, character = 0.5;
@@ -37,7 +37,7 @@ struct Config {
         SlotConfig* s = slot(k.substr(0, dot));
         std::string p = k.substr(dot + 1);
         if (p == "type") { if (v != s->type) { s->type = v; s->v.clear(); } }
-        else s->v[p] = std::stod(v);
+        else s->v[p] = v == "true" ? 1.0 : v == "false" ? 0.0 : std::stod(v);   // JSON booleans, as in Python
     }
     SlotConfig* slot(const std::string& n) {
         if (n == "detector") return &detector;
@@ -62,14 +62,16 @@ public:
         cfg_ = cfg; fs_ = fs; maxBlock_ = maxBlock;
         double ch = std::clamp(cfg.character, 0.0, 1.0);
         det_ = makeVariant<DetectorV>(cfg.detector.type, {{"peak", [] { return DetectorV{PeakDetector{}}; }},
-                                                          {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }}});
+                                                          {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }},
+                                                          {"true_peak", [] { return DetectorV{TruePeakDetector{}}; }}});
         lnk_ = makeVariant<LinkerV>(cfg.linker.type, {{"correlation", [] { return LinkerV{CorrelationLink{}}; }},
                                                       {"dual_mono", [] { return LinkerV{DualMonoLink{}}; }},
                                                       {"fixed", [] { return LinkerV{FixedLink{}}; }},
                                                       {"mid_weighted", [] { return LinkerV{MidWeightedLink{}}; }}});
         win_ = makeVariant<WindowV>(cfg.window.type, {{"lf_tracked", [] { return WindowV{LFTrackedWindow{}}; }},
                                                       {"none", [] { return WindowV{NoWindow{}}; }},
-                                                      {"fixed", [] { return WindowV{FixedWindow{}}; }}});
+                                                      {"fixed", [] { return WindowV{FixedWindow{}}; }},
+                                                      {"note", [] { return WindowV{NoteWindow{}}; }}});
         rel_ = makeVariant<ReleaseV>(cfg.release.type, {{"dual", [] { return ReleaseV{DualRelease{}}; }},
                                                         {"one_pole", [] { return ReleaseV{OnePoleRelease{}}; }},
                                                         {"crest", [] { return ReleaseV{CrestRelease{}}; }}});
@@ -79,7 +81,9 @@ public:
                                                           {"raised_cosine", [] { return SmootherV{ShapedSmoother<0>{}}; }},
                                                           {"smoothstep", [] { return SmootherV{ShapedSmoother<1>{}}; }}});
         tp_ = makeVariant<TPV>(cfg.tp.type, {{"lookahead_hann", [] { return TPV{LookaheadHannTP{}}; }},
-                                             {"none", [] { return TPV{NoTP{}}; }}});
+                                             {"none", [] { return TPV{NoTP{}}; }},
+                                             {"hard_clip", [] { return TPV{HardClipTP{}}; }},
+                                             {"softclip_os", [] { return TPV{SoftClipOSTP{}}; }}});
         auto prep = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, sc); }, var); };
         prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
         prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);
@@ -134,7 +138,8 @@ public:
                 double l = b.x[0][i] * std::pow(10.0, -b.gr[0][i] / 20.0);
                 double r = b.x[1][i] * std::pow(10.0, -b.gr[1][i] / 20.0);
                 maxGr_ = std::max({maxGr_, b.gr[0][i], b.gr[1][i]});
-                maxTpGr_ = std::max(maxTpGr_, tp.process(l, r, cfg_.ceilingDb));
+                b.tpGr[i] = tp.process(l, r, cfg_.ceilingDb);
+                maxTpGr_ = std::max(maxTpGr_, b.tpGr[i]);
                 L[i] = static_cast<float>(l); R[i] = static_cast<float>(r);
             }
         }, tp_);
@@ -145,6 +150,9 @@ public:
     double maxTpGr() const { return maxTpGr_; }
     // last-sample internal state, for UI readouts (0 if the slot does not produce it)
     double lastLambda() const { return blk_.n ? blk_.lambda[blk_.n - 1] : 0.0; }
+    // TP-stage gain reduction (dB) of the last processed block, per output sample
+    const double* tpGrTrace() const { return blk_.tpGr.data(); }
+    int detectorLatency() const { int l = 0; std::visit([&](auto& c) { l = c.latency(); }, det_); return l; }
     // stage-1 gain reduction (dB) of the last processed block, per channel
     const double* grTrace(int ch) const { return blk_.gr[ch & 1].data(); }
     double lastWindowMs() const { return blk_.n ? blk_.windowMs[blk_.n - 1] : 0.0; }
@@ -162,4 +170,4 @@ private:
     DetectorV det_; LinkerV lnk_; WindowV win_; ReleaseV rel_; SmootherV smo_; TPV tp_;
 };
 
-}  // namespace zl
+}  // namespace osl

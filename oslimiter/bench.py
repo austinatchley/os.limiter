@@ -1,8 +1,8 @@
 """Benchmark: run component combinations over the corpus, score, rank, render.
 
-  python -m zlimiter.bench ofat                      # swap one slot at a time vs baseline
-  python -m zlimiter.bench grid --grid grids/x.json  # full product of listed variants
-  python -m zlimiter.bench preset presets/a.json presets/b.json   # compare named presets
+  python -m oslimiter.bench ofat                      # swap one slot at a time vs baseline
+  python -m oslimiter.bench grid --grid grids/x.json  # full product of listed variants
+  python -m oslimiter.bench preset presets/a.json presets/b.json   # compare named presets
   common: --corpus 'mixes/*.wav' --stems 'stems/**/*.wav' --character 0.5 --render 3 --out bench_out
 """
 import argparse
@@ -34,14 +34,33 @@ SCORING = {
 
 
 def load_corpus(args):
-    items = C.synth_items(dur=args.dur)
+    items = C.load_fixtures(args.fixtures) if args.fixtures else C.synth_items(dur=args.dur)
     if args.corpus:
         items.update(C.load_files(args.corpus, "mix"))
     if args.stems:
         items.update(C.load_files(args.stems, "stem"))
     if args.only:
         items = {k: v for k, v in items.items() if any(s in k for s in args.only.split(","))}
-    return C.normalise(items, DEFAULT_CONFIG["ceiling_db"], args.over)
+    items = C.normalise(items, DEFAULT_CONFIG["ceiling_db"], args.over)
+    if F32:
+        items = {k: (_f32(x), m) for k, (x, m) in items.items()}
+    return items
+
+
+# --f32: model an engine with float32 audio I/O (the C++ engine and the plugin) so their results
+# can be compared with this reference exactly. Off by default.
+F32 = False
+
+
+def _f32(x):
+    return x.astype(np.float32).astype(np.float64)
+
+
+def _process(chain, x, return_ctx=False):
+    r = chain.process(x, C.FS, return_ctx=return_ctx)
+    if not F32:
+        return r
+    return (_f32(r[0]), r[1]) if return_ctx else _f32(r)
 
 
 def _iso_process(cfg, x, target, iters=4):
@@ -51,7 +70,7 @@ def _iso_process(cfg, x, target, iters=4):
     hist = []
     for _ in range(iters):
         chain = Chain(merge_config(cfg, {"input_gain_db": g}))
-        out, ctx = chain.process(x, C.FS, return_ctx=True)
+        out, ctx = _process(chain, x, return_ctx=True)
         err = target - lufs_i(out, C.FS)
         hist.append((g, err))
         if abs(err) < 0.02:
@@ -74,7 +93,7 @@ def run(configs, items, render_dir=None, iso_targets=None):
             if iso_targets is not None and meta["kind"] != "probe":
                 out, ctx = _iso_process(cfg, x, iso_targets[name])
             else:
-                out, ctx = chain.process(x, C.FS, return_ctx=True)
+                out, ctx = _process(chain, x, return_ctx=True)
             m = measure(ctx.x, out, ctx, C.FS, meta)
             m["drive_db"] = ctx.sig.get("drive_db", cfg.get("input_gain_db", 0.0))
             m.update({"combo": label, "signal": name, "kind": meta["kind"],
@@ -158,12 +177,17 @@ def main():
     ap.add_argument("--stems", nargs="*", help="glob(s) of isolated real stems")
     ap.add_argument("--only", help="comma list of substrings to select signals")
     ap.add_argument("--dur", type=float, default=8.0)
+    ap.add_argument("--fixtures", help="corpus fixture dir (fixtures/corpus) instead of synthesising")
     ap.add_argument("--over", type=float, default=2.0, help="peak dB over ceiling (drive)")
     ap.add_argument("--iso", action="store_true",
                     help="equal-loudness: drive every combo to the BASE combo's output LUFS per signal")
     ap.add_argument("--render", type=int, default=0, help="render audio for top-N combos")
     ap.add_argument("--out", default="bench_out")
+    ap.add_argument("--f32", action="store_true",
+                    help="float32 audio in/out, like the C++ engine (for comparing with osl_bench)")
     a = ap.parse_args()
+    global F32
+    F32 = a.f32
 
     if a.mode == "list":
         for s in SLOTS:
@@ -196,7 +220,7 @@ def main():
     if a.iso:
         from .analysis import lufs_i
         ref = Chain(merge_config(cfgs[0][1], {"character": 0.5}))
-        iso = {k: lufs_i(ref.process(x, C.FS), C.FS) for k, (x, m) in items.items()}
+        iso = {k: lufs_i(_process(ref, x), C.FS) for k, (x, m) in items.items()}
         print("iso-loudness targets from", cfgs[0][0])
     df = run(cfgs, items, iso_targets=iso)
     df.to_csv(os.path.join(a.out, f"results_{a.mode}.csv"), index=False)
@@ -222,7 +246,7 @@ def main():
             sf.write(os.path.join(in_dir, name + ".wav"), x.astype(np.float32), C.FS, subtype="FLOAT")
         ref_chain = Chain(cfgs[0][1])
         for name, (x, meta) in items.items():       # unlimited input at the outputs' loudness
-            tgt = iso[name] if iso and meta["kind"] != "probe" else lufs_i(ref_chain.process(x, C.FS), C.FS)
+            tgt = iso[name] if iso and meta["kind"] != "probe" else lufs_i(_process(ref_chain, x), C.FS)
             g = 10 ** ((tgt - lufs_i(x, C.FS)) / 20)
             sf.write(os.path.join(ref_dir, name + ".wav"), (x * g).astype(np.float32), C.FS, subtype="FLOAT")
         top = list(agg.index[: a.render])

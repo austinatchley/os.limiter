@@ -1,13 +1,13 @@
-// zl_plugin_selftest: presets, A/B compare and state round-trips on the real processor.
+// osl_plugin_selftest: presets, A/B compare and state round-trips on the real processor.
 #include "../Source/PluginProcessor.h"
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
 
-static float val(ZLLimiterProcessor& p, const char* id) {
+static float val(OsLimiterProcessor& p, const char* id) {
     auto* r = p.apvts.getParameter(id); return r->convertFrom0to1(r->getValue());
 }
-static void set(ZLLimiterProcessor& p, const char* id, float v) {
+static void set(OsLimiterProcessor& p, const char* id, float v) {
     auto* r = p.apvts.getParameter(id); r->setValueNotifyingHost(r->convertTo0to1(v));
 }
 
@@ -15,7 +15,7 @@ int main() {
     juce::ScopedJuceInitialiser_GUI gui;
     auto tmp = juce::File::createTempFile("oslpresets"); tmp.createDirectory();
     {
-        ZLLimiterProcessor p;
+        OsLimiterProcessor p;
         p.presets.setUserDirForTests(tmp);
         p.prepareToPlay(48000, 512);
 
@@ -58,7 +58,7 @@ int main() {
 
         // full state round trip, including A/B slots and the preset name
         juce::MemoryBlock mb; p.getStateInformation(mb);
-        ZLLimiterProcessor q; q.presets.setUserDirForTests(tmp);
+        OsLimiterProcessor q; q.presets.setUserDirForTests(tmp);
         q.setStateInformation(mb.getData(), (int)mb.getSize());
         CHECK(std::abs(val(q, "character") - 10.f) < 0.11f);
         CHECK(q.ab.active() == 0);
@@ -68,7 +68,7 @@ int main() {
         // legacy state (bare parameter tree) still loads
         auto legacy = p.apvts.copyState(); legacy.getChildWithProperty("id", "character").setProperty("value", 42.0, nullptr);
         juce::MemoryBlock lb; if (auto x = legacy.createXml()) juce::AudioProcessor::copyXmlToBinary(*x, lb);
-        ZLLimiterProcessor r; r.setStateInformation(lb.getData(), (int)lb.getSize());
+        OsLimiterProcessor r; r.setStateInformation(lb.getData(), (int)lb.getSize());
         CHECK(std::abs(val(r, "character") - 42.f) < 0.11f);
 
         // delete

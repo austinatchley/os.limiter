@@ -1,6 +1,6 @@
 """Process a file with a preset and overrides.
 
-  python -m zlimiter in.wav out.wav --preset presets/recommended.json --gain 2 \
+  python -m oslimiter in.wav out.wav --preset presets/recommended.json --gain 2 \
       --set smoother.type=raised_cosine --set character=0.7 --null removed.wav --gr gr.wav
 """
 import argparse

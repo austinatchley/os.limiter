@@ -1,4 +1,4 @@
-// zl::Dsp - small real-time-safe building blocks. No allocation outside prepare().
+// osl::Dsp - small real-time-safe building blocks. No allocation outside prepare().
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace zl {
+namespace osl {
 
 constexpr double kPi = 3.14159265358979323846;
 
@@ -73,6 +73,44 @@ struct Butter4LP {
     double process(double x) { return s[1].process(s[0].process(x)); }
 };
 
+// Modified Bessel function I0 (power series; converges fast for the beta values used here).
+inline double besselI0(double x) {
+    double sum = 1.0, term = 1.0, q = x * x / 4.0;
+    for (int k = 1; k < 500; ++k) {
+        term *= q / (static_cast<double>(k) * k);
+        sum += term;
+        if (term < sum * 1e-17) break;
+    }
+    return sum;
+}
+
+// scipy.signal.firwin(numtaps, cutoff, window=('kaiser', beta)) for a low-pass, cutoff relative to
+// Nyquist, scaled to unit DC gain.
+inline std::vector<double> firwinKaiser(int numtaps, double cutoff, double beta) {
+    const double alpha = 0.5 * (numtaps - 1), i0b = besselI0(beta);
+    std::vector<double> h(static_cast<size_t>(numtaps));
+    double sum = 0;
+    for (int i = 0; i < numtaps; ++i) {
+        double m = i - alpha, xs = cutoff * m;
+        double sinc = m == 0 ? 1.0 : std::sin(kPi * xs) / (kPi * xs);
+        double t = (i - alpha) / alpha;
+        double w = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - t * t))) / i0b;
+        h[static_cast<size_t>(i)] = cutoff * sinc * w;
+        sum += h[static_cast<size_t>(i)];
+    }
+    for (auto& v : h) v /= sum;
+    return h;
+}
+
+// The anti-alias FIR scipy.signal.resample_poly designs by default for the given rates:
+// firwin(20*r + 1, 1/r, window=('kaiser', 5.0)) * up, r = max(up, down). Centre tap = 10*r.
+inline std::vector<double> resamplePolyFir(int up, int down) {
+    const int r = std::max(up, down);
+    auto h = firwinKaiser(20 * r + 1, 1.0 / r, 5.0);
+    for (auto& v : h) v *= up;
+    return h;
+}
+
 // Fixed-length delay line (stereo, double).
 class DelayLine {
 public:
@@ -89,4 +127,4 @@ private:
     std::vector<double> buf_; int d_ = 0, pos_ = 0;
 };
 
-}  // namespace zl
+}  // namespace osl

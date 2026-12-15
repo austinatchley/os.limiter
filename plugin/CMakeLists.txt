@@ -30,28 +30,39 @@ target_link_libraries(OsLimiter PRIVATE juce::juce_audio_utils juce::juce_dsp
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Offline host for parity tests / batch renders through the real plugin binary
-juce_add_console_app(zl_host_render PRODUCT_NAME "zl_host_render")
-target_sources(zl_host_render PRIVATE tools/HostRender.cpp)
-target_compile_definitions(zl_host_render PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+juce_add_console_app(osl_host_render PRODUCT_NAME "osl_host_render")
+target_sources(osl_host_render PRIVATE tools/HostRender.cpp)
+target_compile_definitions(osl_host_render PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 if(APPLE)
-  target_compile_definitions(zl_host_render PRIVATE JUCE_PLUGINHOST_AU=1)
+  target_compile_definitions(osl_host_render PRIVATE JUCE_PLUGINHOST_AU=1)
 endif()
-target_link_libraries(zl_host_render PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
+target_link_libraries(osl_host_render PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
+  PUBLIC juce::juce_recommended_config_flags)
+
+# Loudness-matched shootout against other limiter plugins, hosted in-process (port of oslimiter/shootout.py)
+juce_add_console_app(osl_shootout PRODUCT_NAME "osl_shootout")
+target_sources(osl_shootout PRIVATE tools/Shootout.cpp)
+target_include_directories(osl_shootout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+target_compile_definitions(osl_shootout PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_PLUGINHOST_VST3=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+if(APPLE)
+  target_compile_definitions(osl_shootout PRIVATE JUCE_PLUGINHOST_AU=1)
+endif()
+target_link_libraries(osl_shootout PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
   PUBLIC juce::juce_recommended_config_flags)
 
 # Renders the editor, fed by a real audio file, to PNG (docs + visual regression)
-juce_add_console_app(zl_ui_snapshot PRODUCT_NAME "zl_ui_snapshot")
-target_sources(zl_ui_snapshot PRIVATE tools/UiSnapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
-target_include_directories(zl_ui_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
-target_compile_definitions(zl_ui_snapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
+juce_add_console_app(osl_ui_snapshot PRODUCT_NAME "osl_ui_snapshot")
+target_sources(osl_ui_snapshot PRIVATE tools/UiSnapshot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(osl_ui_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+target_compile_definitions(osl_ui_snapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
   JucePlugin_Name="os.limiter" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
-target_link_libraries(zl_ui_snapshot PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
+target_link_libraries(osl_ui_snapshot PRIVATE juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
   PUBLIC juce::juce_recommended_config_flags)
 
 # Presets / A-B / state round-trip tests on the real processor
-juce_add_console_app(zl_plugin_selftest PRODUCT_NAME "zl_plugin_selftest")
-target_sources(zl_plugin_selftest PRIVATE tools/SelfTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
-target_include_directories(zl_plugin_selftest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
-target_compile_definitions(zl_plugin_selftest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
+juce_add_console_app(osl_plugin_selftest PRODUCT_NAME "osl_plugin_selftest")
+target_sources(osl_plugin_selftest PRIVATE tools/SelfTest.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+target_include_directories(osl_plugin_selftest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
+target_compile_definitions(osl_plugin_selftest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
   JucePlugin_Name="os.limiter" JUCE_STANDALONE_APPLICATION=1)
-target_link_libraries(zl_plugin_selftest PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
+target_link_libraries(osl_plugin_selftest PRIVATE juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)

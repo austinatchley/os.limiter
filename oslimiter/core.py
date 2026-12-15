@@ -52,6 +52,12 @@ class Component:
         self.p = p
         self.latency = 0
 
+    def input_delay(self):
+        """Samples by which this stage delays the audio seen by the stages after it. A streaming
+        engine must do that for a stage that reads ahead of the audio (true_peak, align=True); the
+        Chain models it by padding the input, letting the stage shift ctx.x, then trimming."""
+        return 0
+
     def process(self, ctx):  # pragma: no cover
         raise NotImplementedError
 
@@ -141,6 +147,10 @@ class Chain:
         if x.ndim == 1:
             x = np.stack([x, x], axis=1)
         x = x[:, :2].astype(np.float64) * 10 ** (self.config["input_gain_db"] / 20)
+        n, pre = len(x), sum(s.input_delay() for s in self.stages)
+        x_in = x
+        if pre:
+            x = np.vstack([x, np.zeros((pre, 2))])   # flush, as a streaming engine does
         cfg = self.config
         ctx = Ctx(fs=float(fs), x=x, thr_db=cfg["ceiling_db"] - cfg["headroom_db"],
                   ceiling_db=cfg["ceiling_db"])
@@ -152,5 +162,12 @@ class Chain:
             s.process(ctx)
             ctx.latency += s.latency
         ctx.sig["cpu_s"] = time.perf_counter() - t0
+        if pre:   # back to the input's timeline
+            for k, v in ctx.sig.items():
+                if isinstance(v, np.ndarray) and v.ndim and v.shape[-1] == n + pre:
+                    ctx.sig[k] = v[..., pre:pre + n]
+                elif isinstance(v, np.ndarray) and v.ndim and v.shape[0] == n + pre:
+                    ctx.sig[k] = v[pre:pre + n]
+            ctx.x = x_in
         out = ctx.sig["out"]
         return (out, ctx) if return_ctx else out
