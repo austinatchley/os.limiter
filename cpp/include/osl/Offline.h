@@ -143,7 +143,7 @@ struct Item {
 };
 
 inline Stereo readStereo(const std::string& path, double* fsOut = nullptr) {
-    Wav w = readWav(path.c_str()); Stereo s; deinterleave(w, s.l, s.r);
+    Wav w = readAudio(path.c_str()); Stereo s; deinterleave(w, s.l, s.r);
     if (fsOut) *fsOut = w.fs;
     return s;
 }
@@ -194,17 +194,12 @@ inline std::vector<std::string> glob(std::string pat) {
     return out;
 }
 
-// corpus.load_files: WAV files (other formats need the Python reference), resampled to 48 kHz.
+// corpus.load_files: WAV, FLAC and AIFF files, resampled to 48 kHz.
 inline std::vector<Item> loadFiles(const std::vector<std::string>& patterns, const std::string& kind) {
     std::vector<Item> items;
     for (auto& pat : patterns)
         for (auto& path : glob(pat)) {
-            std::string low = path; for (auto& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (low.size() < 4 || low.substr(low.size() - 4) != ".wav") {
-                if (low.size() > 5 && (low.substr(low.size() - 5) == ".flac" || low.substr(low.size() - 4) == ".aif" || low.substr(low.size() - 5) == ".aiff"))
-                    std::fprintf(stderr, "skipping %s: only WAV is supported by the C++ tools\n", path.c_str());
-                continue;
-            }
+            if (!isAudioPath(path)) continue;
             double fs = 0; Item it; it.kind = kind; it.x = readStereo(path, &fs);
             if (fs != kFs) {
                 int f = static_cast<int>(fs), g = std::gcd(f, static_cast<int>(kFs));

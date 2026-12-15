@@ -1,0 +1,31 @@
+name: quality
+# DSP quality checks from issue #12: strict warnings as errors, and the engine tests (block-size
+# invariance, zero allocation, hostile input, sample rates) under AddressSanitizer + UBSan.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  strict-and-sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Strict warnings (GCC, -Werror)
+        run: |
+          cmake -S cpp -B build-strict -DCMAKE_BUILD_TYPE=Release -DOSL_WERROR=ON
+          cmake --build build-strict --parallel
+      - name: osl_tests under ASan + UBSan
+        run: |
+          cmake -S cpp -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_SANITIZE=ON
+          cmake --build build-asan --parallel --target osl_tests osl_render
+          build-asan/osl_tests
+      - name: Every component variant on a corpus mix under ASan + UBSan
+        run: |
+          for s in "" detector.type=true_peak detector.type=slope_predict tp.type=softclip_os tp.type=hard_clip \
+                   release.type=crest release.type=dual smoother.type=slew_jerk smoother.type=smoothstep \
+                   window.type=note window.type=fixed linker.type=mid_weighted; do
+            build-asan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $s
+          done

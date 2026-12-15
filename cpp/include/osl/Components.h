@@ -245,7 +245,7 @@ struct FixedWindow {
     void configure(double fs, double ch, const SlotConfig& c) {
         double ms = c.get("ms", macro(0.5, 15.0, true, ch));
         W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
-        wMs = W * 1000.0 / fs;
+        wMs = static_cast<double>(W) * 1000.0 / fs;
     }
     void reset() { for (auto& s : sm) s.reset(); }
     int latency() const { return 0; }
@@ -263,7 +263,7 @@ struct NoteWindow : FixedWindow {
     void configure(double fs, double ch, const SlotConfig& c) {
         double ms = 1000.0 * c.get("fraction", 0.25) / c.get("note_hz", 30.87) * c.get("amount", macro(0.06, 1.0, false, ch));
         W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
-        wMs = W * 1000.0 / fs;
+        wMs = static_cast<double>(W) * 1000.0 / fs;
     }
 };
 
@@ -301,7 +301,7 @@ struct LFTrackedWindow {
             ++since;
             double sg = v > 0 ? 1.0 : (v < 0 ? -1.0 : last);
             if (sg != last && last != 0.0) {
-                double hp = since * 1000.0 / fs;
+                double hp = static_cast<double>(since) * 1000.0 / fs;
                 if (hp > 2.5 && hp < 40.0) half = 0.7 * half + 0.3 * hp;
                 since = 0;
             } else if (signStart && last == 0.0 && sg != 0.0) {
@@ -536,13 +536,13 @@ struct SoftClipOSTP {
 struct LookaheadHannTP {
     // Causal polyphase TP detector -> sliding min (La) -> Hann FIR (La); audio delayed D+La-1.
     static constexpr int P = tpfir::kTaps / tpfir::kOS;
-    double guardDb = 0.05, hfGuardDb = 1.5, aHf = 0, eh = 0, et = 0; int La = 24;
+    double guardDb = 0.05, hfGuardDb = 2.5, aHf = 0, eh = 0, et = 0; int La = 24;
     Biquad hp[2][2];
     std::vector<double> histL, histR, hann, gminHist; int hpos = 0, gpos = 0;
     std::vector<double> yDelL, yDelR; int ypos = 0;          // for |y[n-D]| term
     SlidingExtreme<false> smin; DelayLine audio; double prevRaw = 0;
     void prepare(double fs, int, double, const SlotConfig& c) {
-        guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 1.5);
+        guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
         aHf = msCoef(c.get("hf_ms", 2.0), fs);
         for (auto& ch : hp) {
             ch[0] = Biquad::highpass(c.get("hf_hz", 19000.0), fs, 0.5411961001461969);
@@ -560,7 +560,7 @@ struct LookaheadHannTP {
         reset();
     }
     void configure(double, double, const SlotConfig& c) {        // RT-safe: guards only (La fixes latency)
-        guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 1.5);
+        guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
     }
     void reset() {
         std::fill(histL.begin(), histL.end(), 0.0); std::fill(histR.begin(), histR.end(), 0.0);

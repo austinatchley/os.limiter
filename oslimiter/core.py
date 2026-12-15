@@ -146,7 +146,8 @@ class Chain:
     def process(self, x, fs, return_ctx=False):
         if x.ndim == 1:
             x = np.stack([x, x], axis=1)
-        x = x[:, :2].astype(np.float64) * 10 ** (self.config["input_gain_db"] / 20)
+        x = x[:, :2].astype(np.float64)
+        x = np.where(np.isfinite(x), x, 0.0) * 10 ** (self.config["input_gain_db"] / 20)   # as the C++ engine
         n, pre = len(x), sum(s.input_delay() for s in self.stages)
         x_in = x
         if pre:
