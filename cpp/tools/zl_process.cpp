@@ -1,4 +1,4 @@
-// zl_process: C++ port of the Python CLI (python -m zlimiter). Process a file with a preset and overrides.
+// zl_process: C++ port of the Python CLI (python -m oslimiter). Process a file with a preset and overrides.
 //   zl_process in.wav out.wav [--preset presets/recommended.json] [--gain 2] [--ceiling -0.6]
 //              [--character 0..100] [--set slot.param=value ...] [--null removed.wav] [--gr gr.wav]
 //              [--bits 16|24|32]

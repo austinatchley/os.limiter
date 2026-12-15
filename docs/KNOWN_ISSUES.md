@@ -42,4 +42,4 @@ The stage resampled the whole file without padding, so its first and last sample
 - "All 6 presets hold -0.6 dBTP on the 16x reference" predated the true-peak FIR fix. Re-measured with `zl_bench` it holds at the bench's drive, but not at heavy drive (#1).
 
 ## Measurement notes
-- The C++ engine runs in float32 audio I/O, like the plugin. `python -m zlimiter.bench --f32` models that, so the stored Python results in `fixtures/expected` can be compared with `zl_bench` to 1e-9 relative instead of a float32-sized tolerance.
+- The C++ engine runs in float32 audio I/O, like the plugin. `python -m oslimiter.bench --f32` models that, so the stored Python results in `fixtures/expected` can be compared with `zl_bench` to 1e-9 relative instead of a float32-sized tolerance.

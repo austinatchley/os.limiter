@@ -1,11 +1,11 @@
-// zl_bench: C++ port of zlimiter/bench.py. Same modes, options, scoring, CSV and leaderboard.
+// zl_bench: C++ port of oslimiter/bench.py. Same modes, options, scoring, CSV and leaderboard.
 //   zl_bench ofat                                    # swap one slot at a time vs baseline
 //   zl_bench grid --grid grids/x.json                # full product of listed variants
 //   zl_bench preset presets/a.json presets/b.json    # compare named presets
 //   zl_bench list
 //   common: --fixtures fixtures/corpus --corpus 'mixes/*.wav' --stems 'stems/**/*.wav'
 //           --character 0.5[,1] --only a,b --over 2 --iso --render N --out bench_out --base p.json
-// The synthetic corpus comes from fixtures (python -m zlimiter.fixtures corpus); real files must be WAV.
+// The synthetic corpus comes from fixtures (python -m oslimiter.fixtures corpus); real files must be WAV.
 #include <cstdio>
 #include <iostream>
 #include <set>

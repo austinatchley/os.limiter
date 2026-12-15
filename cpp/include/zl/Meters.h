@@ -9,7 +9,7 @@
 namespace zl {
 
 // K-weighting (pre-filter shelf + RLB high-pass) for any sample rate - same formulas as
-// zlimiter/analysis.py::_k_sos, so the C++ and Python meters agree.
+// oslimiter/analysis.py::_k_sos, so the C++ and Python meters agree.
 inline void kWeighting(double fs, Biquad& shelf, Biquad& hp) {
     double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
     double K = std::tan(kPi * f0 / fs), Vh = std::pow(10.0, G / 20), Vb = std::pow(Vh, 0.4996667741545416);

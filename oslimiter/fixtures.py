@@ -1,8 +1,8 @@
 """Fixed test fixtures exported from the Python reference, so the C++ tools can be checked
 without Python (and without reproducing numpy's random generator).
 
-  python -m zlimiter.fixtures corpus     # fixtures/corpus: synth_items() as 24-bit WAV + manifest.json
-  python -m zlimiter.fixtures expected   # fixtures/expected: Python bench results on that corpus
+  python -m oslimiter.fixtures corpus     # fixtures/corpus: synth_items() as 24-bit WAV + manifest.json
+  python -m oslimiter.fixtures expected   # fixtures/expected: Python bench results on that corpus
                                          # (--f32: float32 audio I/O like the C++ engine)
 
 Corpus WAVs are peak-normalised to -1 dBFS (bench.normalise rescales anyway, so the scale is
@@ -27,7 +27,7 @@ EXPECTED = os.path.join(ROOT, "fixtures", "expected")
 def export_corpus(out=CORPUS, dur=8.0, seed=7):
     os.makedirs(out, exist_ok=True)
     items = C.synth_items(dur=dur, seed=seed)
-    man = {"fs": C.FS, "dur": dur, "seed": seed, "source": "zlimiter.corpus.synth_items", "items": {}}
+    man = {"fs": C.FS, "dur": dur, "seed": seed, "source": "oslimiter.corpus.synth_items", "items": {}}
     for name, (x, meta) in items.items():
         x = x * (10 ** (-1 / 20) / np.abs(x).max())
         sf.write(os.path.join(out, name + ".wav"), x, C.FS, subtype="PCM_24")
@@ -54,7 +54,7 @@ def export_expected(out=EXPECTED):
     os.makedirs(out, exist_ok=True)
     for tag, args in EXPECTED_RUNS.items():
         d = os.path.join(out, tag)
-        subprocess.check_call([sys.executable, "-m", "zlimiter.bench", *args, "--fixtures", CORPUS, "--f32", "--out", d], cwd=ROOT)
+        subprocess.check_call([sys.executable, "-m", "oslimiter.bench", *args, "--fixtures", CORPUS, "--f32", "--out", d], cwd=ROOT)
         print("expected outputs in", d)
 
 

@@ -1,4 +1,4 @@
-"""C++ zl_process vs the Python CLI (python -m zlimiter): same options, same files.
+"""C++ zl_process vs the Python CLI (python -m oslimiter): same options, same files.
 Run: python -m pytest tests/test_cli.py -q   (needs cpp/build/zl_process: cmake --build cpp/build)
 """
 import os
@@ -30,7 +30,7 @@ def _numbers(text):
 @pytest.mark.parametrize("args", CASES, ids=lambda a: " ".join(a))
 def test_cli_matches_python(args, tmp_path):
     outs = {}
-    for tag, cmd in (("py", [sys.executable, "-m", "zlimiter"]), ("cpp", [BIN])):
+    for tag, cmd in (("py", [sys.executable, "-m", "oslimiter"]), ("cpp", [BIN])):
         o, n, g = (str(tmp_path / f"{tag}_{k}.wav") for k in ("out", "null", "gr"))
         r = subprocess.run(cmd + [SRC, o, *args, "--null", n, "--gr", g], cwd=ROOT, capture_output=True, text=True,
                            check=True)

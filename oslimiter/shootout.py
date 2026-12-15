@@ -4,7 +4,7 @@ Every contender is driven, per file, to the same integrated loudness by bisectin
 parameter, rendered through the real plugin binary (plugin/tools/HostRender.cpp), then measured
 black-box from input/output only. Renders land in the layout listening/blind_test.html reads.
 
-    python -m zlimiter.shootout shootout.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
+    python -m oslimiter.shootout shootout.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
 
 Windows: build zl_host_render natively (Visual Studio) so it can load Windows VST3s; run this script
 from Windows Python or from WSL (a Windows .exe host gets its paths translated automatically).

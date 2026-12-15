@@ -1,4 +1,4 @@
-// zl::analysis - offline measurements, a port of zlimiter/analysis.py (tests/test_analysis.py
+// zl::analysis - offline measurements, a port of oslimiter/analysis.py (tests/test_analysis.py
 // compares every metric with the Python reference on the same audio). Allocates freely: never
 // call from the audio thread.
 #pragma once

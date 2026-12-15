@@ -2,7 +2,7 @@
  "fs": 48000,
  "dur": 8.0,
  "seed": 7,
- "source": "zlimiter.corpus.synth_items",
+ "source": "oslimiter.corpus.synth_items",
  "items": {
   "src_kick": {
    "kind": "isolated",

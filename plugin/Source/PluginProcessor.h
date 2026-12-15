@@ -11,13 +11,13 @@
 // Engine swap: structural changes (component types) build a fresh, fully prepared zl::Limiter on
 // the message thread and hand it to the audio thread through an atomic pointer. The audio thread
 // never allocates or frees; retired engines are deleted on the message thread.
-class ZLLimiterProcessor : public juce::AudioProcessor,
+class OsLimiterProcessor : public juce::AudioProcessor,
                            private juce::AudioProcessorValueTreeState::Listener,
                            private juce::AsyncUpdater,
                            private juce::Timer {
 public:
-    ZLLimiterProcessor();
-    ~ZLLimiterProcessor() override;
+    OsLimiterProcessor();
+    ~OsLimiterProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -74,5 +74,5 @@ private:
     zl::LoudnessMeter loud_; zl::TruePeakMeter tpMeter_;
     float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000; int lastLink_ = -1;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ZLLimiterProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OsLimiterProcessor)
 };

@@ -1,8 +1,8 @@
 """Benchmark: run component combinations over the corpus, score, rank, render.
 
-  python -m zlimiter.bench ofat                      # swap one slot at a time vs baseline
-  python -m zlimiter.bench grid --grid grids/x.json  # full product of listed variants
-  python -m zlimiter.bench preset presets/a.json presets/b.json   # compare named presets
+  python -m oslimiter.bench ofat                      # swap one slot at a time vs baseline
+  python -m oslimiter.bench grid --grid grids/x.json  # full product of listed variants
+  python -m oslimiter.bench preset presets/a.json presets/b.json   # compare named presets
   common: --corpus 'mixes/*.wav' --stems 'stems/**/*.wav' --character 0.5 --render 3 --out bench_out
 """
 import argparse

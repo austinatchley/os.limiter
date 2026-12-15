@@ -1,5 +1,5 @@
 // zl::Components - swappable stage implementations. Each mirrors the Python kernel of the same
-// name in zlimiter/components.py + kernels.py; tests/test_parity.py nulls them against each other.
+// name in oslimiter/components.py + kernels.py; tests/test_parity.py nulls them against each other.
 //
 // Contract: every component has
 //   void prepare(double fs, int maxBlock, double character, const SlotConfig&)  // may allocate
@@ -100,7 +100,7 @@ struct PolyUpsampler {
 // 4x (os) true peak in the stage-1 detector: max over the interpolated phases of this and the
 // previous sample, and |x|. align=1 delays the whole chain by the interpolator lookahead (10
 // samples) so detector and audio stay aligned; align=0 keeps the audio undelayed and the detector
-// filter_latency (>= 10) samples late. Mirrors zlimiter/components.py TruePeakDetector.
+// filter_latency (>= 10) samples late. Mirrors oslimiter/components.py TruePeakDetector.
 struct TruePeakDetector {
     PolyUpsampler up; bool align = true; int shift = 0;        // extra det delay when !align
     double prevTp[2]{}; int64_t t = 0;
@@ -451,7 +451,7 @@ struct HardClipTP : NoTP {
 
 // 4x oversampled tanh soft-knee clip in the audio path: resample_poly up, shape, resample_poly
 // down (both scipy default filters), streamed. Latency 2 * 10 samples. Can exceed the ceiling:
-// comparison baseline. Mirrors zlimiter/components.py SoftClipOSTP.
+// comparison baseline. Mirrors oslimiter/components.py SoftClipOSTP.
 struct SoftClipOSTP {
     static constexpr int L = PolyUpsampler::kLookahead;
     PolyUpsampler up; std::vector<double> hd;                  // down filter, resamplePolyFir(1, os)

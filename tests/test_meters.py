@@ -3,8 +3,8 @@ import os, subprocess, sys, tempfile
 import numpy as np, pytest, soundfile as sf
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from zlimiter import corpus as C  # noqa: E402
-from zlimiter.analysis import lufs_i, true_peak_db  # noqa: E402
+from oslimiter import corpus as C  # noqa: E402
+from oslimiter.analysis import lufs_i, true_peak_db  # noqa: E402
 BIN = os.path.join(ROOT, "cpp", "build", "zl_meter")
 
 

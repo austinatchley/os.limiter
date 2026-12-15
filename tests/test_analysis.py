@@ -1,4 +1,4 @@
-"""C++ analysis (cpp/include/zl/Analysis.h, zl_analyze) vs zlimiter.analysis on identical audio."""
+"""C++ analysis (cpp/include/zl/Analysis.h, zl_analyze) vs oslimiter.analysis on identical audio."""
 import math
 import os
 import subprocess
@@ -12,9 +12,9 @@ import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from zlimiter import corpus as C  # noqa: E402
-from zlimiter.analysis import measure  # noqa: E402
-from zlimiter.core import Chain  # noqa: E402
+from oslimiter import corpus as C  # noqa: E402
+from oslimiter.analysis import measure  # noqa: E402
+from oslimiter.core import Chain  # noqa: E402
 
 BIN = os.path.join(ROOT, "cpp", "build", "zl_analyze")
 TOL = 1e-6          # every metric is deterministic; differences are float rounding only

@@ -13,7 +13,7 @@ int main(int argc, char** argv) {
     rd->read(&audio, 0, (int)rd->lengthInSamples, 0, true, true);
     double fs = rd->sampleRate;
 
-    ZLLimiterProcessor proc;
+    OsLimiterProcessor proc;
     auto setParam = [&](const juce::String& id, float v) {
         if (auto* p = proc.apvts.getParameter(id)) p->setValueNotifyingHost(p->convertTo0to1(v));
     };
@@ -26,8 +26,8 @@ int main(int argc, char** argv) {
     juce::MessageManager::getInstance()->runDispatchLoopUntil(50);   // let async engine rebuilds land
     proc.prepareToPlay(fs, 512);
     std::unique_ptr<juce::AudioProcessorEditor> ed(proc.createEditor());
-    auto* zed = dynamic_cast<ZLLimiterEditor*>(ed.get());
-    ed->setSize(ZLLimiterEditor::kW, ZLLimiterEditor::kH);
+    auto* zed = dynamic_cast<OsLimiterEditor*>(ed.get());
+    ed->setSize(OsLimiterEditor::kW, OsLimiterEditor::kH);
 
     const int frame = (int)(fs / 60);
     juce::AudioBuffer<float> blk(2, frame); juce::MidiBuffer midi;

@@ -2,7 +2,7 @@
 
 using namespace ui;
 
-ZLLimiterEditor::Body::Body(ZLLimiterProcessor& p) : proc(p) {
+OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     auto& st = proc.apvts;
     gain.attach(st, "input_gain", 0.0, "Input gain into the limiter. Glides over 20 ms, so it can be automated without zipper noise.");
     gain.slider.getProperties().set("bipolarFrom", 0.0);
@@ -44,7 +44,7 @@ ZLLimiterEditor::Body::Body(ZLLimiterProcessor& p) : proc(p) {
     dev(devWin, "dev_window", "Hold window. LF tracked follows the bass half-period; Fixed uses the Character time directly.");
 }
 
-void ZLLimiterEditor::Body::resized() {
+void OsLimiterEditor::Body::resized() {
     const int top = 60, bot = 440;
     presetBar.setBounds(330, 16, 330, 26);
     abBar.setBounds(kW - 18 - 150, 16, 150, 26);
@@ -91,7 +91,7 @@ static void section(juce::Graphics& g, juce::Rectangle<int> ri, const juce::Stri
     legend(g, name, r.reduced(12, 8).removeFromTop(12), col::dim, juce::Justification::left, 10.f);
 }
 
-void ZLLimiterEditor::Body::paint(juce::Graphics& g) {
+void OsLimiterEditor::Body::paint(juce::Graphics& g) {
     using namespace juce;
     auto r = getLocalBounds().toFloat();
     // faceplate: brushed-metal-ish vertical gradient with a faint horizontal grain
@@ -159,7 +159,7 @@ void ZLLimiterEditor::Body::paint(juce::Graphics& g) {
     }
 }
 
-ZLLimiterEditor::ZLLimiterEditor(ZLLimiterProcessor& p) : AudioProcessorEditor(&p), proc(p), body(p) {
+OsLimiterEditor::OsLimiterEditor(OsLimiterProcessor& p) : AudioProcessorEditor(&p), proc(p), body(p) {
     addAndMakeVisible(body);
     setLookAndFeel(&lnf);   // after adding children so slider text boxes are rebuilt by our L&F
     tips.setLookAndFeel(&lnf);
@@ -171,13 +171,13 @@ ZLLimiterEditor::ZLLimiterEditor(ZLLimiterProcessor& p) : AudioProcessorEditor(&
     startTimerHz(60);
 }
 
-ZLLimiterEditor::~ZLLimiterEditor() { tips.setLookAndFeel(nullptr); setLookAndFeel(nullptr); }
+OsLimiterEditor::~OsLimiterEditor() { tips.setLookAndFeel(nullptr); setLookAndFeel(nullptr); }
 
-void ZLLimiterEditor::resized() {
+void OsLimiterEditor::resized() {
     body.setTransform(juce::AffineTransform::scale((float)getWidth() / kW, (float)getHeight() / kH));
 }
 
-void ZLLimiterEditor::updateResponse() {
+void OsLimiterEditor::updateResponse() {
     zl::Config cfg = proc.buildConfig();
     juce::String key;
     for (auto* id : {"character", "dev_smoother", "dev_release", "dev_window"})
@@ -202,7 +202,7 @@ void ZLLimiterEditor::updateResponse() {
     body.scope.setData(std::move(wave), std::move(gr), 140.f);
 }
 
-void ZLLimiterEditor::timerCallback() {
+void OsLimiterEditor::timerCallback() {
     updateResponse();
     constexpr float dt = 1.f / 60.f, fallLevel = 24.f * dt, fallGr = 18.f * dt;
     static constexpr int holdFrames = 90;   // static: MSVC will not capture a constexpr local

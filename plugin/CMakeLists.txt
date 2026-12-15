@@ -39,7 +39,7 @@ endif()
 target_link_libraries(zl_host_render PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
   PUBLIC juce::juce_recommended_config_flags)
 
-# Loudness-matched shootout against other limiter plugins, hosted in-process (port of zlimiter/shootout.py)
+# Loudness-matched shootout against other limiter plugins, hosted in-process (port of oslimiter/shootout.py)
 juce_add_console_app(zl_shootout PRODUCT_NAME "zl_shootout")
 target_sources(zl_shootout PRIVATE tools/Shootout.cpp)
 target_include_directories(zl_shootout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)

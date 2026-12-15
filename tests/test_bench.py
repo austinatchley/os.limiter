@@ -1,6 +1,6 @@
 """C++ zl_bench vs the Python bench, through the stored Python results in fixtures/expected.
 
-The expected results come from `python -m zlimiter.fixtures expected`: the Python bench on the corpus
+The expected results come from `python -m oslimiter.fixtures expected`: the Python bench on the corpus
 fixtures with --f32 (float32 audio in and out, as in the C++ engine). zl_bench must reproduce every
 metric, the leaderboard order and the Pareto front. rt_factor is timing and is not compared.
 Run: python -m pytest tests/test_bench.py -q   (needs cpp/build/zl_bench: cmake --build cpp/build)
@@ -15,7 +15,7 @@ import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from zlimiter.fixtures import CORPUS, EXPECTED, EXPECTED_RUNS  # noqa: E402
+from oslimiter.fixtures import CORPUS, EXPECTED, EXPECTED_RUNS  # noqa: E402
 
 BIN = os.path.join(ROOT, "cpp", "build", "zl_bench")
 # Worst seen: 1e-11 relative (the iso search compounds rounding over its secant steps).

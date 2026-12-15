@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-zl_limiter.py - offline prototype of a zero-lookahead, smooth-trajectory mastering limiter.
+os_limiter.py - offline prototype of a zero-lookahead, smooth-trajectory mastering limiter.
 
 Signal chain (per sample, no lookahead in the gain computer):
 
@@ -17,9 +17,9 @@ Signal chain (per sample, no lookahead in the gain computer):
 Dependencies: numpy, scipy, soundfile (numba optional but ~50x faster: pip install numba)
 
 Usage:
-  python zl_limiter.py in.wav out.wav --gain 2.0 --ceiling -0.6 --character 50 --link auto
-  python zl_limiter.py in.wav out.wav --gain 2.0 --null-out removed.wav --gr-out gr.wav
-  python zl_limiter.py --compare mine.wav prol2.wav      # align, level-match, null two renders
+  python os_limiter.py in.wav out.wav --gain 2.0 --ceiling -0.6 --character 50 --link auto
+  python os_limiter.py in.wav out.wav --gain 2.0 --null-out removed.wav --gr-out gr.wav
+  python os_limiter.py --compare mine.wav prol2.wav      # align, level-match, null two renders
 """
 import argparse
 import sys

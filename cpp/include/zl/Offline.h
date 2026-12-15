@@ -1,6 +1,6 @@
 // zl::offline - whole-file helpers for the offline tools (zl_bench, zl_shootout): render the
 // engine with traces aligned like Python's Chain.process, apply JSON configs the way
-// zlimiter.core.merge_config does, load the corpus (fixtures or audio files), normalise.
+// oslimiter.core.merge_config does, load the corpus (fixtures or audio files), normalise.
 // Allocates freely: never call from the audio thread.
 #pragma once
 #include <chrono>
@@ -17,12 +17,12 @@ namespace zl::offline {
 
 using analysis::Stereo;
 using analysis::Traces;
-constexpr double kFs = 48000.0;                       // zlimiter.corpus.FS
+constexpr double kFs = 48000.0;                       // oslimiter.corpus.FS
 
 // ------------------------------------------------------------------------------ config
 inline const char* const kSlots[] = {"detector", "linker", "window", "release", "smoother", "tp"};
 
-// Registry order of zlimiter.core.REGISTRY (decoration order in components.py), with DOC strings.
+// Registry order of oslimiter.core.REGISTRY (decoration order in components.py), with DOC strings.
 struct ComponentInfo { const char* slot; const char* name; const char* doc; };
 inline const std::vector<ComponentInfo>& registry() {
     static const std::vector<ComponentInfo> r = {
@@ -147,7 +147,7 @@ inline Stereo readStereo(const std::string& path, double* fsOut = nullptr) {
     return s;
 }
 
-// Fixture corpus written by `python -m zlimiter.fixtures corpus`.
+// Fixture corpus written by `python -m oslimiter.fixtures corpus`.
 inline std::vector<Item> loadFixtures(const std::string& dir) {
     Json man = Json::load(dir + "/manifest.json");
     std::vector<Item> items;

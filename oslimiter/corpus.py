@@ -155,7 +155,7 @@ def synth_items(dur=8.0, fs=FS, seed=7):
 
 
 def load_fixtures(directory):
-    """Corpus exported by `python -m zlimiter.fixtures corpus` (same names and metadata as synth_items)."""
+    """Corpus exported by `python -m oslimiter.fixtures corpus` (same names and metadata as synth_items)."""
     import json
     man = json.load(open(os.path.join(directory, "manifest.json")))
     items = {}

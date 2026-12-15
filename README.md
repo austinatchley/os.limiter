@@ -23,23 +23,23 @@ Every `[slot]` holds a swappable component:
 | smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
 | tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (for comparison) |
 
-`python -m zlimiter.bench list` prints them all with one-line descriptions. Every component exists in both the Python reference and the C++ engine; the plugin's dev switches expose smoother, release and window.
+`python -m oslimiter.bench list` prints them all with one-line descriptions. Every component exists in both the Python reference and the C++ engine; the plugin's dev switches expose smoother, release and window.
 
 **Adding a variant:**
 
-1. Write a class in `zlimiter/components.py` decorated with `@register(slot, name)`. It's then available to presets, the CLI and the benchmark.
+1. Write a class in `oslimiter/components.py` decorated with `@register(slot, name)`. It's then available to presets, the CLI and the benchmark.
 2. Benchmark it.
 3. If it earns its place, port it to `cpp/include/zl/Components.h` and add it to the slot's `std::variant` in `Limiter.h`. `tests/test_parity.py` will tell you when the port is exact.
 
 ## Layout
 
 ```
-zlimiter/            Python reference: core (registry/chain), components, kernels (numba), analysis, corpus, bench
+oslimiter/           Python reference: core (registry/chain), components, kernels (numba), analysis, corpus, bench
 presets/             JSON presets (recommended, recommended_dual, punchy, sub_safe, al1_style, classic)
 grids/               benchmark grids
-cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from zlimiter/tpfir.py
+cpp/include/zl/      header-only C++17 engine (no JUCE dependency); TpFir.h is generated from oslimiter/tpfir.py
 cpp/tools/           zl_render: offline renderer (parity, CPU, batch renders); zl_meter: C++ loudness/TP meter CLI;
-                     zl_process: C++ port of the CLI (`python -m zlimiter`); zl_bench: C++ port of the benchmark;
+                     zl_process: C++ port of the CLI (`python -m oslimiter`); zl_bench: C++ port of the benchmark;
                      zl_analyze: the analysis metrics on an in/out pair
 fixtures/            the synthetic corpus as WAV + manifest, and Python bench results the C++ bench must match
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
@@ -58,11 +58,11 @@ pip install numpy scipy soundfile numba pandas tabulate pytest
 ```
 
 ```bash
-python -m zlimiter mix.wav out.wav --preset presets/recommended.json --gain 2 --null removed.wav --gr gr.wav
+python -m oslimiter mix.wav out.wav --preset presets/recommended.json --gain 2 --null removed.wav --gr gr.wav
 ```
 
 ```bash
-python -m zlimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
+python -m oslimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
 ```
 
 `cpp/build/zl_process` takes the same arguments (WAV only) and gives the same output from the C++ engine.
@@ -70,7 +70,7 @@ python -m zlimiter mix.wav out.wav --preset presets/recommended.json --set chara
 Benchmark your own material at equal loudness and render for blind listening:
 
 ```bash
-python -m zlimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
 ```
 
 `cpp/build/zl_bench` takes the same arguments and writes the same files, several times faster. It reads WAV only (convert FLAC/AIFF first) and takes the synthetic corpus from `fixtures/corpus`. `tests/test_bench.py` checks it against stored Python results.
@@ -137,20 +137,20 @@ Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
 
 ## Shootout against other limiters (Pro-L 2, ...)
 
-`zlimiter/shootout.py` renders any VST3/AU (AU on macOS) through `zl_host_render`. It drives each contender to the same integrated LUFS by bisecting that plugin's own gain parameter, then measures every render black-box (TP 4x/16x, PLR, punch, estimated gain modulation and image wander). The renders go in the layout `listening/blind_test.html` reads. A `sweep` entry turns one plugin into several contenders, for example every Pro-L 2 style:
+`oslimiter/shootout.py` renders any VST3/AU (AU on macOS) through `zl_host_render`. It drives each contender to the same integrated LUFS by bisecting that plugin's own gain parameter, then measures every render black-box (TP 4x/16x, PLR, punch, estimated gain modulation and image wander). The renders go in the layout `listening/blind_test.html` reads. A `sweep` entry turns one plugin into several contenders, for example every Pro-L 2 style:
 
 ```bash
 plugin/build/zl_host_render_artefacts/Release/zl_host_render "/Library/Audio/Plug-Ins/VST3/FabFilter Pro-L 2.vst3" --list-params
 ```
 
 ```bash
-python -m zlimiter.shootout shootouts/prol2_styles.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
+python -m oslimiter.shootout shootouts/prol2_styles.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
 ```
 
 For one mix in every version (os.limiter at three Character settings, all eight Pro-L 2 styles, Ozone 11 Maximizer IRC modes), all matched to the same loudness:
 
 ```bash
-python -m zlimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/song.wav --target -9 --out prints_song
+python -m oslimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/song.wav --target -9 --out prints_song
 ```
 
 `prints_song/prints/` then holds `song__<version>.wav` (24-bit by default) to drag into a session. `prints_song/renders/` feeds the blind test, and `prints_song/shootout.md` has the measurements.

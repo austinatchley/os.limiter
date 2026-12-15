@@ -38,7 +38,7 @@ def _find(path):
 def test_shootout_matches_python(only, tmp_path):
     py, cc = tmp_path / "py", tmp_path / "cpp"
     common = ["--only", only, "--target", "-9"]
-    subprocess.check_call([sys.executable, "-m", "zlimiter.shootout", CONFIG, "--fixtures", FIXTURES, *common,
+    subprocess.check_call([sys.executable, "-m", "oslimiter.shootout", CONFIG, "--fixtures", FIXTURES, *common,
                            "--out", str(py)], cwd=ROOT, stdout=subprocess.DEVNULL)
     subprocess.check_call([_find(CPP), CONFIG, "--fixtures", FIXTURES, *common, "--out", str(cc)], cwd=ROOT,
                           stdout=subprocess.DEVNULL)

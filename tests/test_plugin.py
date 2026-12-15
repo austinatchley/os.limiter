@@ -12,7 +12,7 @@ import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from zlimiter import corpus as C  # noqa: E402
+from oslimiter import corpus as C  # noqa: E402
 
 HOST = (glob.glob(os.path.join(ROOT, "plugin/build/zl_host_render_artefacts/*/zl_host_render*")) or [None])[0]
 VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]

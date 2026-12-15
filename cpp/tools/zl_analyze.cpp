@@ -1,4 +1,4 @@
-// zl_analyze: C++ port of zlimiter.analysis.measure. Prints "metric value" lines.
+// zl_analyze: C++ port of oslimiter.analysis.measure. Prints "metric value" lines.
 //   zl_analyze in_gained.wav out.wav --gr gr.wav --tpgr tpgr.wav [--latency N] [--cpu S]
 //              [--onsets i,j,...|none] [--probe name:f:ref ...]
 // gr.wav: stage-1 GR per channel (dB), tpgr.wav: TP-stage GR (dB, mono), aligned with out.wav.
