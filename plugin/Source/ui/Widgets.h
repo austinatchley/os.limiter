@@ -12,7 +12,8 @@ namespace ui {
 struct Readings {
     float lufsM = -100, lufsS = -100, lufsI = -100;
     float grNow = 0, grPeak = 0, tpGrNow = 0, outTpNow = -100, outTpMax = -100, inNow = -100;
-    float ceiling = -0.6f, windowMs = 0, lambda = 0, corr = 1;
+    float windowMs = 0, lambda = 0, corr = 1;
+    bool overCeiling = false;   // the limiter exceeded its ceiling since the last reset (checked before Output)
     double fs = 48000; int latency = 0;
 };
 
@@ -80,8 +81,7 @@ public:
         static const char* shortNames[] = {"SHORT", "MOMENT.", "INTEGR."};
         row(shortNames[other1], fmtLufs(lv[other1]), "LUFS", col::accent);
         row(shortNames[other2], fmtLufs(lv[other2]), "LUFS", col::accent);
-        bool overCeil = rd.outTpMax > rd.ceiling + 0.05f;
-        row("TP MAX", fmtDb(rd.outTpMax, 2), "dBTP", overCeil ? col::over : col::accent);
+        row("TP MAX", fmtDb(rd.outTpMax, 2), "dBTP", rd.overCeiling ? col::over : col::accent);
         row("GAIN RED.", String(rd.grPeak, 1), "dB", col::gr);
 
         // telemetry strip: the engine's live internal state
@@ -125,8 +125,8 @@ public:
         setTooltip("Last 8 s. Grey: output true-peak level (input as outline).  Amber, from the top: gain reduction "
                    "of the zero-lookahead stage.  Coral: extra reduction applied by the true-peak stage.");
     }
-    void push(float inDb, float outDb, float gr, float tpGr, float ceiling) {
-        buf[(size_t)pos] = {inDb, outDb, gr, tpGr}; pos = (pos + 1) % N; ceil = ceiling;
+    void push(float inDb, float outDb, float gr, float tpGr, float ceiling, bool trimmed) {
+        buf[(size_t)pos] = {inDb, outDb, gr, tpGr}; pos = (pos + 1) % N; ceil = ceiling; shifted = trimmed;
         filled = std::min(filled + 1, N);
         repaint();
     }
@@ -199,7 +199,7 @@ public:
         PathStrokeType(1.f).createDashedStroke(dash, line, dl, 2);
         g.setColour(col::accent.withAlpha(0.5f)); g.fillPath(dash);
         g.setFont(mono(9.f, true));
-        auto txt = "CEIL " + String(ceil, 1);
+        auto txt = (shifted ? "OUT CEIL " : "CEIL ") + String(ceil, 1);
         float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), txt) + 10;
         auto pill = Rectangle<float>(plot.getRight() - tw - 4, yc + 3, tw, 13);
         g.setColour(col::well.withAlpha(0.85f)); g.fillRoundedRectangle(pill, 6.5f);
@@ -208,7 +208,7 @@ public:
 
 private:
     struct Col { float in = -100, out = -100, gr = 0, tp = 0; };
-    std::array<Col, N> buf{}; int pos = 0, filled = 0; float ceil = -0.6f;
+    std::array<Col, N> buf{}; int pos = 0, filled = 0; float ceil = -0.6f; bool shifted = false;
 };
 
 // ------------------------------------------------------------------------ segmented meter
@@ -216,7 +216,7 @@ class Meter : public juce::Component, public juce::SettableTooltipClient {
 public:
     enum Kind { Level, Reduction };
     Meter(juce::String t, Kind k, float lo_, float hi_, juce::Colour c) : lo(lo_), hi(hi_), title(std::move(t)), kind(k), colour(c) {}
-    void set(float v, float peak, float marker = 1e9f) { val = v; pk = peak; mark = marker; repaint(); }
+    void set(float v, float peak, float marker = 1e9f, bool isOver = false) { val = v; pk = peak; mark = marker; over = isOver; repaint(); }
     float lo, hi;
 
     void paint(juce::Graphics& g) override {
@@ -224,8 +224,7 @@ public:
         auto r = getLocalBounds().toFloat();
         legend(g, title, r.removeFromBottom(14).withTrimmedLeft(6), col::dim, Justification::centred, 9.5f);
         auto num = r.removeFromTop(16);
-        bool overMark = kind == Level && pk > mark + 0.05f;
-        g.setColour(overMark ? col::over : (kind == Reduction ? colour : col::text)); g.setFont(mono(11.f, true));
+        g.setColour(over ? col::over : (kind == Reduction ? colour : col::text)); g.setFont(mono(11.f, true));
         g.drawText(kind == Reduction ? String(pk, 1) : fmtDb(pk, 1), num.withTrimmedLeft(6), Justification::centred);
         r.removeFromTop(3);
         auto well = r.removeFromRight(14.f).translated(-2.f, 0);
@@ -242,10 +241,11 @@ public:
             auto seg = Rectangle<float>(bar.getX(), y + 0.6f, bar.getWidth(), sh - 1.2f);
             float dbAt = lo + (hi - lo) * (t0 + t1) * 0.5f;
             Colour c = colour;
-            if (kind == Level && dbAt > mark) c = col::over;
-            else if (kind == Level && dbAt > mark - 3) c = col::gr;
             bool lit = t1 <= fv + 0.5f / nseg;
             bool peakSeg = fp > t0 && fp <= t1;
+            // above the marker: lit red only for a real over, not while the bar falls after Output is lowered
+            if (kind == Level && dbAt > mark) c = over || !(lit || peakSeg) ? col::over : col::gr;
+            else if (kind == Level && dbAt > mark - 3) c = col::gr;
             // lit segments brighten along the scale, so the bar reads as one gradient
             float shade = 0.62f + 0.38f * (t0 + t1) * 0.5f;
             g.setColour(lit ? c.withMultipliedBrightness(shade) : (peakSeg ? c.brighter(0.15f) : c.withAlpha(0.06f)));
@@ -265,7 +265,7 @@ public:
     std::vector<float> ticks;
 
 private:
-    juce::String title; Kind kind; juce::Colour colour; float val = -100, pk = -100, mark = 1e9f;
+    juce::String title; Kind kind; juce::Colour colour; float val = -100, pk = -100, mark = 1e9f; bool over = false;
 };
 
 // ------------------------------------------- gain response of the actual engine to a bass burst

@@ -5,7 +5,8 @@
 namespace ids {
 static const juce::String gain = "input_gain", ceiling = "ceiling", character = "character", link = "link",
                           smoother = "dev_smoother", release = "dev_release", window = "dev_window",
-                          detector = "dev_detector", tp = "dev_tp";
+                          detector = "dev_detector", tp = "dev_tp",
+                          output = "output_gain", match = "gain_match";
 }
 static const juce::StringArray kLink{"Auto", "Dual Mono", "Full"};
 static const juce::StringArray kSmoother{"Cascade 3 (C2)", "Cascade 2 (C1)", "Smoothstep", "Slew/Jerk"};
@@ -41,6 +42,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout OsLimiterProcessor::createLa
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::window, 1}, "Dev: Window", kWindow, 0, dev));
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::detector, 1}, "Dev: Detector", kDetector, 0, dev));
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::tp, 1}, "Dev: TP Stage", kTp, 0, dev));
+    // Added after 0.2.0: kept last so the index of every older parameter stays the same for hosts that use it.
+    p.push_back(std::make_unique<AudioParameterFloat>(ParameterID{ids::output, 2}, "Output", NormalisableRange<float>(-24.f, 0.f, 0.01f), 0.f,
+                                                      AudioParameterFloatAttributes().withLabel("dB")
+                                                          .withStringFromValueFunction([](float v, int) { return String(v, 1) + " dB"; })));
+    p.push_back(std::make_unique<AudioParameterBool>(ParameterID{ids::match, 2}, "Gain Match", false));
     return {p.begin(), p.end()};
 }
 
@@ -91,6 +97,7 @@ void OsLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     active_->prepare(fs_, maxBlock_, buildConfig());
     lastChar_ = -1; lastGain_ = lastCeil_ = -1000; lastLink_ = -1;
     setLatencySamples(active_->latency());
+    out_.prepare(fs_);
     loud_.prepare(fs_); tpMeter_.reset();    // identical for every engine variant (TP stage only)
 }
 
@@ -145,10 +152,18 @@ void OsLimiterProcessor::processBlock(juce::AudioBuffer<float>& buf, juce::MidiB
 
     if (resetLoudness.exchange(false)) { loud_.resetIntegrated(); tpMeter_.resetHold(); }
     tpMeter_.resetHold();
-    for (int i = 0; i < n; ++i) { loud_.push(L[i], R[i]); tpMeter_.push(L[i], R[i]); }
+    for (int i = 0; i < n; ++i) tpMeter_.push(L[i], R[i]);
+
+    // Output and Gain Match: level only, after the limiter. Loudness and output peak are metered after
+    // them; the ceiling is checked before them, where the limiter enforces it.
+    out_.setTargets(apvts.getRawParameterValue(ids::output)->load(), lastGain_, apvts.getRawParameterValue(ids::match)->load() > 0.5f);
+    const double topGain = out_.process(L, R, n);
+    for (int i = 0; i < n; ++i) loud_.push(L[i], R[i]);
+    outGainDb.store(static_cast<float>(20.0 * std::log10(out_.gain())));
     grDb.hold(static_cast<float>(active_->maxGr()));
     tpGrDb.hold(static_cast<float>(active_->maxTpGr()));
-    outTpDb.hold(static_cast<float>(tpMeter_.heldDb()));
+    limTpDb.hold(static_cast<float>(tpMeter_.heldDb()));
+    outTpDb.hold(static_cast<float>(tpMeter_.heldDb() + 20.0 * std::log10(topGain)));
     lufsM.store(static_cast<float>(loud_.momentary()));
     lufsS.store(static_cast<float>(loud_.shortTerm()));
     lufsI.store(static_cast<float>(loud_.integrated()));

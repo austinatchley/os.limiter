@@ -22,7 +22,9 @@ private:
         void paint(juce::Graphics&) override;
         void resized() override;
         OsLimiterProcessor& proc;
-        ui::Knob gain{"Input"}, ceiling{"Ceiling"}, character{"", "TRANSIENT", "SUB-SAFE"};
+        ui::Knob gain{"Input"}, ceiling{"Ceiling"}, output{"Output"}, character{"", "TRANSIENT", "SUB-SAFE"};
+        juce::TextButton match{"GAIN MATCH"};
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> matchAtt;
         std::unique_ptr<ui::KeySelector> link;
         ui::PresetBar presetBar{proc.presets};
         ui::ABBar abBar{proc.ab};
@@ -46,7 +48,7 @@ private:
     Body body;
     juce::TooltipWindow tips{this, 600};
     // meter ballistics (UI side)
-    float inD = -100, outD = -100, grD = 0, tpD = 0, inPk = -100, outPk = -100, grPk = 0, tpPk = 0, outTpMax = -100;
-    int inHold = 0, outHold = 0, grHold = 0, tpHold = 0;
+    float inD = -100, outD = -100, grD = 0, tpD = 0, inPk = -100, outPk = -100, grPk = 0, tpPk = 0, outTpMax = -100, limTpMax = -100, limPk = -100;
+    int inHold = 0, outHold = 0, grHold = 0, tpHold = 0, limHold = 0;
     float corrS = 1, lamS = 0;
 };
