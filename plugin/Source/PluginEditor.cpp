@@ -42,7 +42,12 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     dev(devSm, "dev_smoother", "Gain smoother. Cascade 3 has a continuous second derivative (C2): the gain never changes curvature abruptly.");
     dev(devRel, "dev_release", "Release law. A new engine is built off the audio thread and swapped in without a glitch.");
     dev(devWin, "dev_window", "Hold window. LF tracked follows the bass half-period; Fixed uses the Character time directly.");
+    dev(devDet, "dev_detector", "Stage-1 detector. True peak reads 4x-interpolated peaks and adds 10 samples of latency.");
+    dev(devTp, "dev_tp", "True-peak stage. Soft clip 4x OS clips an oversampled copy (20 samples latency) instead of the lookahead gain stage (35).");
 }
+
+// footer: five dev switches after the Engine label
+static constexpr int kDevX = 90, kDevW = 122, kDevStep = 130;
 
 void OsLimiterEditor::Body::resized() {
     const int top = 60, bot = 440;
@@ -76,9 +81,8 @@ void OsLimiterEditor::Body::resized() {
     int w = m.getWidth() / 4;
     for (auto* mm : {&mIn, &mGr, &mTp, &mOut}) mm->setBounds(m.removeFromLeft(w));
 
-    auto f = footer.reduced(16, 0).withTrimmedLeft(110);
-    int cw = 132;
-    for (auto* c : {&devSm, &devRel, &devWin}) { c->setBounds(f.removeFromLeft(cw).withSizeKeepingCentre(cw - 14, 22).translated(0, 7)); f.removeFromLeft(12); }
+    auto f = footer.reduced(16, 0).withTrimmedLeft(kDevX);
+    for (auto* c : {&devSm, &devRel, &devWin, &devDet, &devTp}) { c->setBounds(f.removeFromLeft(kDevW).withSizeKeepingCentre(kDevW - 14, 22).translated(0, 7)); f.removeFromLeft(kDevStep - kDevW); }
 }
 
 static void section(juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& name) {
@@ -138,14 +142,14 @@ void OsLimiterEditor::Body::paint(juce::Graphics& g) {
     legend(g, "Engine", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedBottom(14), col::dim, Justification::centredLeft, 10.f);
     g.setColour(col::faint); g.setFont(sans(9.f));
     g.drawText("developer A/B", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedTop(18), Justification::centredLeft);
-    int x = 18 + 16 + 110;
-    for (auto* n : {"Smoother", "Release", "Hold window"}) {
-        legend(g, n, Rectangle<float>((float)x + 7, f.getY() + 5, 140, 12), col::faint, Justification::left, 8.5f);
-        x += 144;
+    int x = 18 + 16 + kDevX;
+    for (auto* n : {"Smoother", "Release", "Hold window", "Detector", "TP stage"}) {
+        legend(g, n, Rectangle<float>((float)x + 7, f.getY() + 5, (float)kDevW, 12), col::faint, Justification::left, 8.5f);
+        x += kDevStep;
     }
+    // latency changes with the Detector and TP stage switches, so it is shown, not a fixed claim
     double fs = proc.sampleRate(); int lat = proc.getLatencySamples();
-    StringArray chips{"0 ms LOOKAHEAD", "TRUE PEAK 4x", "LATENCY " + String(lat * 1000.0 / fs, 2) + " ms",
-                      String(fs / 1000.0, 1) + " kHz"};
+    StringArray chips{"LATENCY " + String(lat * 1000.0 / fs, 2) + " ms", String(fs / 1000.0, 1) + " kHz"};
     auto cr = f.reduced(14, 0);
     g.setFont(sans(9.f, true).withExtraKerningFactor(0.08f));
     for (int i = chips.size(); --i >= 0;) {
@@ -154,7 +158,7 @@ void OsLimiterEditor::Body::paint(juce::Graphics& g) {
         cr.removeFromRight(5);
         g.setColour(col::well); g.fillRoundedRectangle(c, 9.f);
         g.setColour(col::wellEdge); g.drawRoundedRectangle(c, 9.f, 1.f);
-        g.setColour(i < 2 ? col::accent.withAlpha(0.8f) : col::dim);
+        g.setColour(i == 0 ? col::accent.withAlpha(0.8f) : col::dim);
         g.drawText(chips[i], c, Justification::centred);
     }
 }
@@ -180,7 +184,7 @@ void OsLimiterEditor::resized() {
 void OsLimiterEditor::updateResponse() {
     osl::Config cfg = proc.buildConfig();
     juce::String key;
-    for (auto* id : {"character", "dev_smoother", "dev_release", "dev_window"})
+    for (auto* id : {"character", "dev_smoother", "dev_release", "dev_window", "dev_detector", "dev_tp"})
         key << proc.apvts.getRawParameterValue(id)->load() << ";";
     if (key == responseKey) return;
     responseKey = key;
@@ -234,4 +238,5 @@ void OsLimiterEditor::timerCallback() {
     body.mGr.set(grD, grPk);
     body.mTp.set(tpD, tpPk);
     body.mOut.set(outD, outPk, ceil);
+    if (const int lat = proc.getLatencySamples(); lat != shownLatency) { shownLatency = lat; body.repaint(); }   // footer chip
 }

@@ -4,7 +4,8 @@
 
 namespace ids {
 static const juce::String gain = "input_gain", ceiling = "ceiling", character = "character", link = "link",
-                          smoother = "dev_smoother", release = "dev_release", window = "dev_window";
+                          smoother = "dev_smoother", release = "dev_release", window = "dev_window",
+                          detector = "dev_detector", tp = "dev_tp";
 }
 static const juce::StringArray kLink{"Auto", "Dual Mono", "Full"};
 static const juce::StringArray kSmoother{"Cascade 3 (C2)", "Cascade 2 (C1)", "Smoothstep", "Slew/Jerk"};
@@ -13,6 +14,12 @@ static const juce::StringArray kRelease{"One-pole", "Dual", "Crest"};
 static const char* kReleaseIds[] = {"one_pole", "dual", "crest"};
 static const juce::StringArray kWindow{"LF tracked", "None", "Fixed"};
 static const char* kWindowIds[] = {"lf_tracked", "none", "fixed"};
+// Listening options for issue #9. Both change the plugin's latency (reported to the host on rebuild):
+// true_peak adds 10 samples (45 at 48 kHz), softclip_os has 20 instead of 35.
+static const juce::StringArray kDetector{"Bass-aware", "True peak"};
+static const char* kDetectorIds[] = {"bass_aware", "true_peak"};
+static const juce::StringArray kTp{"Lookahead Hann", "Soft clip OS"};
+static const char* kTpIds[] = {"lookahead_hann", "softclip_os"};
 
 juce::AudioProcessorValueTreeState::ParameterLayout OsLimiterProcessor::createLayout() {
     using namespace juce;
@@ -32,6 +39,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout OsLimiterProcessor::createLa
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::smoother, 1}, "Dev: Smoother", kSmoother, 0, dev));
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::release, 1}, "Dev: Release", kRelease, 0, dev));
     p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::window, 1}, "Dev: Window", kWindow, 0, dev));
+    p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::detector, 1}, "Dev: Detector", kDetector, 0, dev));
+    p.push_back(std::make_unique<AudioParameterChoice>(ParameterID{ids::tp, 1}, "Dev: TP Stage", kTp, 0, dev));
     return {p.begin(), p.end()};
 }
 
@@ -40,7 +49,7 @@ OsLimiterProcessor::OsLimiterProcessor()
                                       .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       // "ZL" is the saved-state tag: changing it breaks existing DAW sessions.
       apvts(*this, nullptr, "ZL", createLayout()) {
-    for (auto* id : {&ids::smoother, &ids::release, &ids::window}) apvts.addParameterListener(*id, this);
+    for (auto* id : {&ids::smoother, &ids::release, &ids::window, &ids::detector, &ids::tp}) apvts.addParameterListener(*id, this);
     startTimerHz(4);   // message-thread garbage collection of retired engines
 }
 
@@ -48,7 +57,7 @@ void OsLimiterProcessor::timerCallback() { delete retired_.exchange(nullptr, std
 
 OsLimiterProcessor::~OsLimiterProcessor() {
     stopTimer();
-    for (auto* id : {&ids::smoother, &ids::release, &ids::window}) apvts.removeParameterListener(*id, this);
+    for (auto* id : {&ids::smoother, &ids::release, &ids::window, &ids::detector, &ids::tp}) apvts.removeParameterListener(*id, this);
     delete pending_.exchange(nullptr);
     delete retired_.exchange(nullptr);
 }
@@ -61,14 +70,14 @@ bool OsLimiterProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
 osl::Config OsLimiterProcessor::buildConfig() const {
     osl::Config c;
     auto choice = [&](const juce::String& id) { return static_cast<int>(apvts.getRawParameterValue(id)->load()); };
-    c.detector = {"bass_aware", {}};
+    c.detector = {kDetectorIds[choice(ids::detector)], {}};
     c.linker = {"correlation", {{"min", 0.5}, {"max", 1.0}}};   // keys primed -> live link changes are RT-safe
     int sm = choice(ids::smoother);
     c.smoother = {kSmootherIds[sm], {}};
     if (sm <= 1) c.smoother.v["order"] = sm == 0 ? 3 : 2;
     c.release = {kReleaseIds[choice(ids::release)], {}};
     c.window = {kWindowIds[choice(ids::window)], {}};
-    c.tp = {"lookahead_hann", {}};
+    c.tp = {kTpIds[choice(ids::tp)], {}};
     c.character = apvts.getRawParameterValue(ids::character)->load() / 100.0;
     c.inputGainDb = apvts.getRawParameterValue(ids::gain)->load();
     c.ceilingDb = apvts.getRawParameterValue(ids::ceiling)->load();
@@ -91,7 +100,9 @@ void OsLimiterProcessor::handleAsyncUpdate() {
     delete retired_.exchange(nullptr);
     auto fresh = std::make_unique<osl::Limiter>();
     fresh->prepare(fs_, maxBlock_, buildConfig());
+    const int lat = fresh->latency();
     delete pending_.exchange(fresh.release());   // if one was still pending, drop it
+    if (lat != getLatencySamples()) setLatencySamples(lat);   // dev detector/TP switches change it
 }
 
 void OsLimiterProcessor::applyLiveParams(osl::Limiter& lim) {
