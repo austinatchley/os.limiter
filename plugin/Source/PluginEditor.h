@@ -31,7 +31,7 @@ private:
                   mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr},
                   mTp{"TP", ui::Meter::Reduction, 0, 6, ui::col::tp},
                   mOut{"Out", ui::Meter::Level, -36, 6, ui::col::accent};
-        juce::ComboBox devSm, devRel, devWin;
+        juce::ComboBox devSm, devRel, devWin, devDet, devTp;
         std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> devAtt;
         juce::Rectangle<int> secGain, secLoud, secChar, secLink, secMeter, footer;
     };
@@ -39,6 +39,7 @@ private:
     void timerCallback() override;
     void updateResponse();   // message thread: run a private engine on a test burst
     juce::String responseKey;
+    int shownLatency = -1;
 
     OsLimiterProcessor& proc;
     ui::LookAndFeel lnf;
