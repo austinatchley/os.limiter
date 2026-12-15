@@ -6,25 +6,34 @@ Found while porting the rest of the Python reference to C++ (branch `port-python
 
 | # | Issue | Severity | Changes the sound to fix? |
 |---|---|---|---|
-| [#1](https://github.com/austinatchley/os.limiter/issues/1) | True peak exceeds the -0.6 dBTP ceiling on the 16x meter at heavy drive (-0.547 dBTP) | High: delivery compliance | Yes |
 | [#2](https://github.com/austinatchley/os.limiter/issues/2) | `lf_tracked`: first half-period measured from stream start, not a zero crossing | Low: first ~0.5 s only | Yes, slightly |
 | [#3](https://github.com/austinatchley/os.limiter/issues/3) | `bench --iso` reports a `drive_db` that was never rendered when the search does not converge | Low: tooling | No |
 | [#4](https://github.com/austinatchley/os.limiter/issues/4) | Character 100 cannot reach -9 LUFS on the EDM mix even at +24 dB of Input | Question | Maybe |
 | [#5](https://github.com/austinatchley/os.limiter/issues/5) | Bench leaderboard order of exactly tied scores depends on numpy's sort | Low: tooling | No |
 
-### #1 in short
-With the plugin's default sound, the synthetic EDM mix (`fixtures/corpus/mix_edm.wav`) reaches -0.547 dBTP on the 16x reference meter at +12 to +18 dB of Input. A 4x BS.1770 meter reads -0.63 for the same render. The TP stage detects at 4x, which can under-read inter-sample peaks of 10-19 kHz content; `hf_guard_db` only covers content above 19 kHz.
-
-| `tp.guard_db` | 16x TP on mix_edm at +13.22 dB |
-|---|---|
-| 0.05 (default) | -0.547 |
-| 0.08 | -0.577 |
-| 0.10 | -0.597 |
-| 0.15 | -0.647 |
-
-At the bench's drive (2 dB over the ceiling) every preset holds -0.6 dBTP: worst -0.62 on 4x and -0.63 on 16x. The defaults are unchanged; the fix is the owner's decision.
-
 ## Fixed in this branch
+
+### #1: true peak over the ceiling at heavy drive
+With the plugin's default sound, the synthetic EDM mix reached -0.547 dBTP on the 16x reference at +12 to +24 dB of Input (7 of 165 points on the corpus grid over -0.6).
+
+**Cause.** The worst peak (6.05 s into mix_edm, a hat transient) gets about 0.7 dB of its height from content above 20 kHz. The 4x detector FIR is flat only to 20 kHz, so it read the peak 0.24 dB low. The HF-adaptive guard exists for exactly this, but it scales with the *RMS* share of energy above 19 kHz over 2 ms. Under heavy bass that share is small, so the guard added too little. Parabolic interpolation between 4x points (tried as `tp.interp`) barely helped (-0.555), which confirms the under-read is not between-point error.
+
+**Fix.** `tp.hf_guard_db` default 1.5 -> 2.5 dB. Measured with the plugin's default chain on the 11 normalised fixture signals x Character 0/50/100. Grid A is Input 0/6/12/18/24 dB (165 points); grid B is Input 3/9/13.22/15/21 dB (165 more).
+
+| setting | points | worst 16x TP | over -0.6 | loudness vs old default: mean / worst | worst on the mixes | src_hats mean |
+|---|---|---|---|---|---|---|
+| old default | A+B | -0.547 | 13 | | | |
+| `tp.interp` (parabolic, not kept) | A | -0.555 | 6 | -0.003 / -0.048 LU | -0.001 | -0.026 |
+| `guard_db` 0.10 | A | -0.597 | 6 | -0.010 / -0.030 | -0.024 | -0.016 |
+| `guard_db` 0.15 | A | -0.647 | 0 | -0.022 / -0.102 | -0.048 | -0.032 |
+| `hf_hz` 16000 | A | -0.563 | 6 | -0.008 / -0.126 | -0.002 | -0.069 |
+| `hf_ms` 0.5 | A | -0.571 | 19 | -0.000 / -0.010 | -0.000 | -0.005 |
+| `hf_guard_db` 2.0 | A | -0.594 | 6 | -0.009 / -0.166 | -0.002 | -0.090 |
+| **`hf_guard_db` 2.5** | **A+B** | **-0.624** | **0** | **-0.019 / -0.334** | **-0.004** | **-0.199** |
+| `hf_guard_db` 3.0 | A+B | -0.631 | 0 | -0.029 / -0.501 | -0.006 | -0.304 |
+
+The cost of 2.5 lands almost entirely on the isolated hi-hat stem. On the two full mixes it is at most 0.004 LU, while a flat `guard_db` of 0.15 costs up to 0.048 LU there. `tests/test_ceiling_corpus.py` now checks 16x TP <= ceiling over this grid.
+
 
 ### `true_peak` detector: start-up mismatch between the Python reference and a streaming engine
 With `align=True` a streaming engine must delay the audio by the interpolator's lookahead (10 samples), so every stage after the detector sees 10 leading zeros. The Python chain processed the input in place. For stages with start-up state this differs: `lf_tracked` counts time from the first sample (issue #2), so on signals with low end from the start the C++ output differed from Python at about -78 dB for the first half second.

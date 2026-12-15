@@ -183,7 +183,7 @@ plugin/build/osl_ui_snapshot_artefacts/Release/osl_ui_snapshot mix.wav docs/plug
 
 ## Results so far (synthetic corpus; provisional until run on your mixes)
 
-These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. At this drive, all 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference (re-measured after the true-peak FIR fix, with `osl_bench`: worst −0.62 on 4×, −0.63 on 16×). At much heavier drive the 16× reference can read above the ceiling; see [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted per signal to hit the same LUFS. The `drive` column is the extra input gain that costs. At this drive, all 6 presets hold −0.6 dBTP on both the 4× meter and the 16× reference (re-measured after the true-peak FIR fix, with `osl_bench`: worst −0.62 on 4×, −0.63 on 16×). The default sound also holds −0.6 dBTP on the 16× reference at much heavier drive: `tests/test_ceiling_corpus.py` checks every fixture signal at Input 0 to +24 dB and Character 0/50/100 (issue #1).
 
 | preset | drive | punch | sub H3 (41 Hz) | sub IMD | SMPTE IMD | image wander |
 |---|---|---|---|---|---|---|
