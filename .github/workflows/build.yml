@@ -2,11 +2,55 @@ name: build
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System packages (JUCE on Linux, xvfb for pluginval's editor tests)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build xvfb libasound2-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
+      - name: Python packages
+        run: pip install numpy scipy soundfile numba pandas tabulate pytest
+      - name: Engine build and tests (GCC)
+        run: |
+          cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build cpp/build
+          cpp/build/osl_tests
+      - name: Plugin and tools
+        run: |
+          cmake -S plugin -B plugin/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build plugin/build --target OsLimiter_VST3 osl_host_render osl_shootout osl_plugin_selftest osl_ui_snapshot
+      - name: Python suite (parity, analysis, bench, shootout, CLI, plugin)
+        # Tests skip themselves when a binary is missing; in CI a skip means a broken build, so fail on it.
+        run: |
+          python -m pytest -q -rs 2>&1 | tee pytest.log
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -qiE "[0-9]+ skipped" pytest.log; then echo "::error::tests were skipped"; exit 1; fi
+      - name: pluginval (strictness 10)
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
+          unzip -q pluginval.zip
+          xvfb-run -a ./pluginval --strictness-level 10 --validate-in-process \
+            --validate plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3
+
   windows:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - name: Engine tests (MSVC)

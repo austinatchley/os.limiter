@@ -22,13 +22,18 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 ### A0. Commands
 
 ```bash
-python -m pytest tests -q                       # L1 + L2 (+ plugin parity if built), ~30 s
+python -m pytest tests -q                       # everything below the plugin line; ~13 min with all builds
 cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
 python -m oslimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
 python -m oslimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
 python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
 pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limiter.vst3"
 ```
+
+CI (`.github/workflows/build.yml`) runs on every pull request and push to main. The Linux job builds
+the engine and plugin, runs `osl_tests`, the whole pytest suite (a skipped test fails the job, since
+tests skip only when a binary is missing) and pluginval at strictness 10. The Windows job builds with
+MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-windows` artifact.
 
 ### A1. L1: Property / invariant tests (`tests/test_properties.py`, 71 cases)
 
