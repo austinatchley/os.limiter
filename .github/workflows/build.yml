@@ -58,6 +58,8 @@ jobs:
           cmake -S cpp -B cpp/build
           cmake --build cpp/build --config Release
           cpp/build/Release/osl_tests.exe
+      - name: Bench vs stored results (CTest, no Python)
+        run: ctest --test-dir cpp/build -C Release --output-on-failure
       - name: Configure plugin (fetches JUCE 8.0.4)
         run: cmake -S plugin -B plugin/build
       - name: Build plugin and tools

@@ -19,5 +19,27 @@ add_executable(osl_meter tools/osl_meter.cpp)
 target_link_libraries(osl_meter osl_core)
 add_executable(osl_tests tests/test_core.cpp)
 target_link_libraries(osl_tests osl_core)
+add_executable(osl_compare tools/osl_compare.cpp)
+if(NOT MSVC)
+  target_compile_options(osl_compare PRIVATE -O2 -Wall -Wextra)
+endif()
+
 enable_testing()
 add_test(NAME osl_tests COMMAND osl_tests)
+
+# osl_bench against the stored Python results, without Python (ctest --test-dir cpp/build).
+# Keep the arguments in step with EXPECTED_RUNS in oslimiter/fixtures.py.
+set(OSL_REPO ${CMAKE_CURRENT_SOURCE_DIR}/..)
+set(OSL_BENCH_preset_iso preset presets/recommended.json presets/punchy.json presets/sub_safe.json
+    presets/classic.json presets/al1_style.json --iso)
+set(OSL_BENCH_ofat ofat --only mix_edm,src_kick,src_bass,probe_sub41)
+foreach(run preset_iso ofat)
+  list(GET OSL_BENCH_${run} 0 mode)
+  set(dir ${CMAKE_CURRENT_BINARY_DIR}/bench_check/${run})
+  add_test(NAME bench_run_${run} COMMAND osl_bench ${OSL_BENCH_${run}} --fixtures fixtures/corpus --out ${dir}
+           WORKING_DIRECTORY ${OSL_REPO})
+  add_test(NAME bench_matches_expected_${run}
+           COMMAND osl_compare ${OSL_REPO}/fixtures/expected/${run} ${dir} ${mode})
+  set_tests_properties(bench_run_${run} PROPERTIES FIXTURES_SETUP bench_${run})
+  set_tests_properties(bench_matches_expected_${run} PROPERTIES FIXTURES_REQUIRED bench_${run})
+endforeach()

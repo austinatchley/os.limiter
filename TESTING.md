@@ -24,6 +24,7 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 ```bash
 python -m pytest tests -q                       # everything below the plugin line; ~13 min with all builds
 cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
+ctest --test-dir cpp/build                       # osl_tests + osl_bench vs fixtures/expected, no Python needed (~2.5 min)
 python -m oslimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
 python -m oslimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
 python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
