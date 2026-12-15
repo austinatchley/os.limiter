@@ -27,7 +27,7 @@ private:
         ui::PresetBar presetBar{proc.presets};
         ui::ABBar abBar{proc.ab};
         ui::Lcd lcd; ui::History history; ui::ResponseScope scope;
-        ui::Meter mIn{"In", ui::Meter::Level, -36, 6, ui::col::text.withAlpha(0.75f)},
+        ui::Meter mIn{"In", ui::Meter::Level, -36, 6, ui::col::level},
                   mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr},
                   mTp{"TP", ui::Meter::Reduction, 0, 6, ui::col::tp},
                   mOut{"Out", ui::Meter::Level, -36, 6, ui::col::accent};
