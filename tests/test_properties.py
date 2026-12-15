@@ -151,3 +151,20 @@ def test_bass_aware_threshold():
         assert abs(ctx.sig["bass"][fs:].mean() - want) < 0.02
         _, ref = Chain({"detector": {"type": "peak"}, "headroom_db": 0.3 - 1.3 * (1 - want)}).process(x, fs, return_ctx=True)
         assert np.allclose(ctx.sig["det"][:, fs:], ref.sig["det"][:, fs:], atol=0.05)
+
+
+@pytest.mark.parametrize("pad", [10, 137, 500])
+def test_lf_tracker_sign_start_ignores_leading_silence(pad):
+    """Issue #2: with window.sign_start the half-period tracker measures crossing to crossing, so
+    leading digital silence (a transport start, an upstream lookahead delay) does not change it."""
+    from scipy import signal
+    from oslimiter import kernels as K
+    fs = 48000
+    t = np.arange(int(0.6 * fs)) / fs
+    mono = 0.5 * np.sin(2 * np.pi * 41 * t + 0.3)
+    sos = signal.butter(4, 150, "low", fs=fs, output="sos")
+    runs = []
+    for p in (0, pad):
+        m = np.concatenate([np.zeros(p), mono])
+        runs.append(K.lf_halfperiod(signal.sosfilt(sos, m), m, fs, 1.15, 5.0, 20.0, 0.05, True)[p:])
+    np.testing.assert_array_equal(runs[0], runs[1])

@@ -216,7 +216,7 @@ class LFTrackedWindow(Component):
     DOC = ("Wavelength-aware: hold >= mult * half-period of the dominant LF (<lp_hz) content, "
            "clamped [floor, max]; Character morphs from min_ms to that target.")
     DEFAULTS = {"lp_hz": 150.0, "mult": 1.15, "floor_ms": 5.0, "max_ms": 20.0,
-                "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0}
+                "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0, "sign_start": 0}
     CHARACTER = {"amount": (0.0, 1.0, "lin")}
 
     def process(self, ctx):
@@ -224,7 +224,7 @@ class LFTrackedWindow(Component):
         sos = signal.butter(4, self.p["lp_hz"], "low", fs=ctx.fs, output="sos")
         lf = signal.sosfilt(sos, mono)
         tgt = K.lf_halfperiod(lf, mono, ctx.fs, self.p["mult"], self.p["floor_ms"],
-                              self.p["max_ms"], self.p["presence"])
+                              self.p["max_ms"], self.p["presence"], bool(self.p["sign_start"]))
         goal = self.p["min_ms"] + (tgt - self.p["min_ms"]) * self.p["amount"]
         a = ms_coef(self.p["glide_ms"], ctx.fs)
         w = signal.lfilter([1 - a], [1, -a], goal, zi=[goal[0] * a])[0]
