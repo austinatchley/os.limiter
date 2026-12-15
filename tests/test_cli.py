@@ -1,5 +1,5 @@
-"""C++ zl_process vs the Python CLI (python -m oslimiter): same options, same files.
-Run: python -m pytest tests/test_cli.py -q   (needs cpp/build/zl_process: cmake --build cpp/build)
+"""C++ osl_process vs the Python CLI (python -m oslimiter): same options, same files.
+Run: python -m pytest tests/test_cli.py -q   (needs cpp/build/osl_process: cmake --build cpp/build)
 """
 import os
 import re
@@ -11,7 +11,7 @@ import pytest
 import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BIN = os.path.join(ROOT, "cpp", "build", "zl_process")
+BIN = os.path.join(ROOT, "cpp", "build", "osl_process")
 SRC = os.path.join(ROOT, "fixtures", "corpus", "mix_edm.wav")
 NULL_LIMIT_DB = -100.0          # as tests/test_parity.py
 
@@ -26,7 +26,7 @@ def _numbers(text):
     return [float(v) for v in re.findall(r"-?\d+\.\d+", text)]
 
 
-@pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/zl_process first")
+@pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/osl_process first")
 @pytest.mark.parametrize("args", CASES, ids=lambda a: " ".join(a))
 def test_cli_matches_python(args, tmp_path):
     outs = {}

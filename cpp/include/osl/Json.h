@@ -1,4 +1,4 @@
-// zl::Json - minimal JSON reader for the offline tools (presets, grids, fixture manifests).
+// osl::Json - minimal JSON reader for the offline tools (presets, grids, fixture manifests).
 // Objects keep key order; numbers keep their source text so labels print as Python would.
 #pragma once
 #include <cctype>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace zl {
+namespace osl {
 
 struct Json {
     enum Type { Null, Bool, Number, String, Array, Object } type = Null;
@@ -100,4 +100,4 @@ private:
     }
 };
 
-}  // namespace zl
+}  // namespace osl

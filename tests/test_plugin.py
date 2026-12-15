@@ -1,4 +1,4 @@
-"""Plugin binary (VST3, hosted by zl_host_render) vs C++ engine (zl_render): bit-level parity of
+"""Plugin binary (VST3, hosted by osl_host_render) vs C++ engine (osl_render): bit-level parity of
 the wrapper's parameter mapping. Skips if the plugin hasn't been built (see plugin/CMakeLists.txt)."""
 import glob
 import os
@@ -14,9 +14,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from oslimiter import corpus as C  # noqa: E402
 
-HOST = (glob.glob(os.path.join(ROOT, "plugin/build/zl_host_render_artefacts/*/zl_host_render*")) or [None])[0]
+HOST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_host_render_artefacts/*/osl_host_render*")) or [None])[0]
 VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]
-ENGINE = os.path.join(ROOT, "cpp/build/zl_render")
+ENGINE = os.path.join(ROOT, "cpp/build/osl_render")
 BASE = {"smoother.order": "3", "release.type": "one_pole", "linker.min": "0.5", "linker.max": "1"}
 CASES = [
     ([], {}),
@@ -51,10 +51,10 @@ def test_plugin_matches_engine(plug, eng):
     assert nd < -120, f"plugin/engine null only {nd:.1f} dB"
 
 
-SELFTEST = (glob.glob(os.path.join(ROOT, "plugin/build/zl_plugin_selftest_artefacts/*/zl_plugin_selftest")) or [None])[0]
+SELFTEST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_plugin_selftest_artefacts/*/osl_plugin_selftest")) or [None])[0]
 
 
-@pytest.mark.skipif(SELFTEST is None, reason="zl_plugin_selftest not built")
+@pytest.mark.skipif(SELFTEST is None, reason="osl_plugin_selftest not built")
 def test_presets_ab_state():
     r = subprocess.run([SELFTEST], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr

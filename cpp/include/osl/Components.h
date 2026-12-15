@@ -1,4 +1,4 @@
-// zl::Components - swappable stage implementations. Each mirrors the Python kernel of the same
+// osl::Components - swappable stage implementations. Each mirrors the Python kernel of the same
 // name in oslimiter/components.py + kernels.py; tests/test_parity.py nulls them against each other.
 //
 // Contract: every component has
@@ -15,7 +15,7 @@
 #include "Dsp.h"
 #include "TpFir.h"
 
-namespace zl {
+namespace osl {
 
 struct Block {
     int n = 0;
@@ -577,4 +577,4 @@ struct LookaheadHannTP {
     }
 };
 
-}  // namespace zl
+}  // namespace osl

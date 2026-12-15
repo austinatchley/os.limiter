@@ -1,9 +1,9 @@
-"""C++ zl_bench vs the Python bench, through the stored Python results in fixtures/expected.
+"""C++ osl_bench vs the Python bench, through the stored Python results in fixtures/expected.
 
 The expected results come from `python -m oslimiter.fixtures expected`: the Python bench on the corpus
-fixtures with --f32 (float32 audio in and out, as in the C++ engine). zl_bench must reproduce every
+fixtures with --f32 (float32 audio in and out, as in the C++ engine). osl_bench must reproduce every
 metric, the leaderboard order and the Pareto front. rt_factor is timing and is not compared.
-Run: python -m pytest tests/test_bench.py -q   (needs cpp/build/zl_bench: cmake --build cpp/build)
+Run: python -m pytest tests/test_bench.py -q   (needs cpp/build/osl_bench: cmake --build cpp/build)
 """
 import os
 import subprocess
@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from oslimiter.fixtures import CORPUS, EXPECTED, EXPECTED_RUNS  # noqa: E402
 
-BIN = os.path.join(ROOT, "cpp", "build", "zl_bench")
+BIN = os.path.join(ROOT, "cpp", "build", "osl_bench")
 # Worst seen: 1e-11 relative (the iso search compounds rounding over its secant steps).
 REL_TOL = 1e-9
 
@@ -49,7 +49,7 @@ def _md_without_rt(path):
     return out
 
 
-@pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/zl_bench first")
+@pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/osl_bench first")
 @pytest.mark.parametrize("tag", list(EXPECTED_RUNS))
 def test_bench_matches_python(tag, tmp_path):
     args = EXPECTED_RUNS[tag]

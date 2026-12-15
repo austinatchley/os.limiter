@@ -58,8 +58,8 @@ bool OsLimiterProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
     return (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono()) && out == l.getMainInputChannelSet();
 }
 
-zl::Config OsLimiterProcessor::buildConfig() const {
-    zl::Config c;
+osl::Config OsLimiterProcessor::buildConfig() const {
+    osl::Config c;
     auto choice = [&](const juce::String& id) { return static_cast<int>(apvts.getRawParameterValue(id)->load()); };
     c.detector = {"peak", {}};
     c.linker = {"correlation", {{"min", 0.5}, {"max", 1.0}}};   // keys primed -> live link changes are RT-safe
@@ -78,7 +78,7 @@ zl::Config OsLimiterProcessor::buildConfig() const {
 void OsLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     fs_ = sampleRate; maxBlock_ = std::max(16, samplesPerBlock);
     delete pending_.exchange(nullptr);
-    active_ = std::make_unique<zl::Limiter>();
+    active_ = std::make_unique<osl::Limiter>();
     active_->prepare(fs_, maxBlock_, buildConfig());
     lastChar_ = -1; lastGain_ = lastCeil_ = -1000; lastLink_ = -1;
     setLatencySamples(active_->latency());
@@ -89,12 +89,12 @@ void OsLimiterProcessor::parameterChanged(const juce::String&, float) { triggerA
 
 void OsLimiterProcessor::handleAsyncUpdate() {
     delete retired_.exchange(nullptr);
-    auto fresh = std::make_unique<zl::Limiter>();
+    auto fresh = std::make_unique<osl::Limiter>();
     fresh->prepare(fs_, maxBlock_, buildConfig());
     delete pending_.exchange(fresh.release());   // if one was still pending, drop it
 }
 
-void OsLimiterProcessor::applyLiveParams(zl::Limiter& lim) {
+void OsLimiterProcessor::applyLiveParams(osl::Limiter& lim) {
     float ch = apvts.getRawParameterValue(ids::character)->load();
     float g = apvts.getRawParameterValue(ids::gain)->load();
     float c = apvts.getRawParameterValue(ids::ceiling)->load();

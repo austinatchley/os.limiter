@@ -1,4 +1,4 @@
-// zl::Fft - offline FFT for analysis (not for the audio thread: allocates). Radix-2 for powers of
+// osl::Fft - offline FFT for analysis (not for the audio thread: allocates). Radix-2 for powers of
 // two, Bluestein (chirp-z via radix-2) for any other length, so rfft of arbitrary n matches numpy.
 #pragma once
 #include <complex>
@@ -6,7 +6,7 @@
 
 #include "Dsp.h"
 
-namespace zl {
+namespace osl {
 
 using cplx = std::complex<double>;
 
@@ -63,4 +63,4 @@ inline std::vector<cplx> rfft(const std::vector<double>& x) {
     return f;
 }
 
-}  // namespace zl
+}  // namespace osl

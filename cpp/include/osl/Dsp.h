@@ -1,4 +1,4 @@
-// zl::Dsp - small real-time-safe building blocks. No allocation outside prepare().
+// osl::Dsp - small real-time-safe building blocks. No allocation outside prepare().
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace zl {
+namespace osl {
 
 constexpr double kPi = 3.14159265358979323846;
 
@@ -127,4 +127,4 @@ private:
     std::vector<double> buf_; int d_ = 0, pos_ = 0;
 };
 
-}  // namespace zl
+}  // namespace osl

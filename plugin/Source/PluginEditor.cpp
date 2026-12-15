@@ -178,7 +178,7 @@ void OsLimiterEditor::resized() {
 }
 
 void OsLimiterEditor::updateResponse() {
-    zl::Config cfg = proc.buildConfig();
+    osl::Config cfg = proc.buildConfig();
     juce::String key;
     for (auto* id : {"character", "dev_smoother", "dev_release", "dev_window"})
         key << proc.apvts.getRawParameterValue(id)->load() << ";";
@@ -187,7 +187,7 @@ void OsLimiterEditor::updateResponse() {
 
     const double fs = 48000; const int n = (int)(0.14 * fs), burst = (int)(0.07 * fs), fade = (int)(0.004 * fs);
     cfg.inputGainDb = 0; cfg.ceilingDb = -0.6;
-    zl::Limiter lim; lim.prepare(fs, n, cfg);
+    osl::Limiter lim; lim.prepare(fs, n, cfg);
     std::vector<float> L((size_t)n), R((size_t)n), wave((size_t)n), gr((size_t)n);
     const double amp = std::pow(10.0, (cfg.ceilingDb + 3.0) / 20.0);
     for (int i = 0; i < n; ++i) {

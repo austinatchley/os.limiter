@@ -1,4 +1,4 @@
-"""C++ zl_shootout vs the Python shootout on shootouts/self_test.json (our plugin against itself).
+"""C++ osl_shootout vs the Python shootout on shootouts/self_test.json (our plugin against itself).
 
 Both tools host the same plugin binary on the corpus fixtures' mixes, so renders, inputs and
 prints must be bit-identical and every metric must agree. Needs the plugin build (README):
@@ -17,8 +17,8 @@ import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REL = "plugin/build/{0}_artefacts/Release/{0}"
-CPP = os.path.join(ROOT, REL.format("zl_shootout"))
-HOST = os.path.join(ROOT, REL.format("zl_host_render"))
+CPP = os.path.join(ROOT, REL.format("osl_shootout"))
+HOST = os.path.join(ROOT, REL.format("osl_host_render"))
 VST3 = os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3")
 CONFIG = os.path.join(ROOT, "shootouts", "self_test.json")
 FIXTURES = os.path.join(ROOT, "fixtures", "corpus")

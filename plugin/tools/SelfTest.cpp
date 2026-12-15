@@ -1,4 +1,4 @@
-// zl_plugin_selftest: presets, A/B compare and state round-trips on the real processor.
+// osl_plugin_selftest: presets, A/B compare and state round-trips on the real processor.
 #include "../Source/PluginProcessor.h"
 
 static int fails = 0;

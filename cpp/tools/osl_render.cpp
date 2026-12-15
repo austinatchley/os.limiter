@@ -1,5 +1,5 @@
-// zl_render: offline renderer for the C++ engine (parity tests, listening renders, CPU bench).
-//   zl_render in.wav out.wav [--block 512] [key=value ...]
+// osl_render: offline renderer for the C++ engine (parity tests, listening renders, CPU bench).
+//   osl_render in.wav out.wav [--block 512] [key=value ...]
 // Output is latency-compensated (tail flushed, head trimmed) so it aligns with the input.
 #include <chrono>
 #include <cstdio>
@@ -7,16 +7,16 @@
 #include <fstream>
 #include <iostream>
 
-#include "zl/Limiter.h"
-#include "zl/Wav.h"
+#include "osl/Limiter.h"
+#include "osl/Wav.h"
 
-using zl::Wav; using zl::readWav; using zl::writeWav;
+using osl::Wav; using osl::readWav; using osl::writeWav;
 
 int main(int argc, char** argv) {
-    if (argc < 3) { std::cerr << "usage: zl_render in.wav out.wav [--block N] [key=value ...]\n"; return 1; }
+    if (argc < 3) { std::cerr << "usage: osl_render in.wav out.wav [--block N] [key=value ...]\n"; return 1; }
     try {
         Wav in = readWav(argv[1]);
-        zl::Config cfg; int block = 512;
+        osl::Config cfg; int block = 512;
         for (int i = 3; i < argc; ++i) {
             if (!std::strcmp(argv[i], "--block") && i + 1 < argc) block = std::atoi(argv[++i]);
             else cfg.set(argv[i]);
@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
         size_t n = in.d.size() / in.ch;
         std::vector<float> L(n), R(n);
         for (size_t i = 0; i < n; ++i) { L[i] = in.d[i * in.ch]; R[i] = in.d[i * in.ch + (in.ch > 1 ? 1 : 0)]; }
-        zl::Limiter lim; lim.prepare(in.fs, block, cfg);
+        osl::Limiter lim; lim.prepare(in.fs, block, cfg);
         int lat = lim.latency();
         L.resize(n + lat, 0.f); R.resize(n + lat, 0.f);    // flush tail
         auto t0 = std::chrono::steady_clock::now();

@@ -1,4 +1,4 @@
-// zl::offline - whole-file helpers for the offline tools (zl_bench, zl_shootout): render the
+// osl::offline - whole-file helpers for the offline tools (osl_bench, osl_shootout): render the
 // engine with traces aligned like Python's Chain.process, apply JSON configs the way
 // oslimiter.core.merge_config does, load the corpus (fixtures or audio files), normalise.
 // Allocates freely: never call from the audio thread.
@@ -13,7 +13,7 @@
 #include "Limiter.h"
 #include "Wav.h"
 
-namespace zl::offline {
+namespace osl::offline {
 
 using analysis::Stereo;
 using analysis::Traces;
@@ -290,4 +290,4 @@ inline std::string pipeTable(const std::string& indexName, const std::vector<std
     return o;
 }
 
-}  // namespace zl::offline
+}  // namespace osl::offline

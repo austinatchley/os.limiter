@@ -1,5 +1,5 @@
 """C++ engine vs Python reference: render identical inputs, null them.
-Run: python -m pytest tests/test_parity.py -q   (builds cpp/build/zl_render first if missing)"""
+Run: python -m pytest tests/test_parity.py -q   (builds cpp/build/osl_render first if missing)"""
 import os
 import subprocess
 import sys
@@ -14,7 +14,7 @@ sys.path.insert(0, ROOT)
 from oslimiter import corpus as C  # noqa: E402
 from oslimiter.core import Chain, merge_config, parse_set  # noqa: E402
 
-BIN = os.path.join(ROOT, "cpp", "build", "zl_render")
+BIN = os.path.join(ROOT, "cpp", "build", "osl_render")
 
 COMBOS = [
     [],
@@ -39,7 +39,7 @@ def build():
     if not os.path.exists(BIN) or max(map(os.path.getmtime, srcs)) > os.path.getmtime(BIN):
         os.makedirs(os.path.dirname(BIN), exist_ok=True)
         subprocess.check_call(["g++", "-std=c++17", "-O2", "-I", os.path.join(ROOT, "cpp", "include"),
-                               os.path.join(ROOT, "cpp", "tools", "zl_render.cpp"), "-o", BIN])
+                               os.path.join(ROOT, "cpp", "tools", "osl_render.cpp"), "-o", BIN])
 
 
 @pytest.fixture(scope="module")

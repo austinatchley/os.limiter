@@ -184,7 +184,7 @@ def main():
     ap.add_argument("--render", type=int, default=0, help="render audio for top-N combos")
     ap.add_argument("--out", default="bench_out")
     ap.add_argument("--f32", action="store_true",
-                    help="float32 audio in/out, like the C++ engine (for comparing with zl_bench)")
+                    help="float32 audio in/out, like the C++ engine (for comparing with osl_bench)")
     a = ap.parse_args()
     global F32
     F32 = a.f32

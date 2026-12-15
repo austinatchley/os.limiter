@@ -4,11 +4,11 @@
 #include <atomic>
 #include <memory>
 
-#include "zl/Limiter.h"
-#include "zl/Meters.h"
+#include "osl/Limiter.h"
+#include "osl/Meters.h"
 #include "Presets.h"
 
-// Engine swap: structural changes (component types) build a fresh, fully prepared zl::Limiter on
+// Engine swap: structural changes (component types) build a fresh, fully prepared osl::Limiter on
 // the message thread and hand it to the audio thread through an atomic pointer. The audio thread
 // never allocates or frees; retired engines are deleted on the message thread.
 class OsLimiterProcessor : public juce::AudioProcessor,
@@ -56,7 +56,7 @@ public:
     std::atomic<float> lufsM{-100}, lufsS{-100}, lufsI{-100}, corr{1}, linkLambda{0}, windowMs{0};
     std::atomic<bool> resetLoudness{false};
     double sampleRate() const { return fs_; }
-    zl::Config buildConfig() const;
+    osl::Config buildConfig() const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 
@@ -64,14 +64,14 @@ private:
     void parameterChanged(const juce::String& id, float) override;
     void handleAsyncUpdate() override;            // message thread: rebuild engine
     void timerCallback() override;
-    void applyLiveParams(zl::Limiter&);
+    void applyLiveParams(osl::Limiter&);
 
-    std::unique_ptr<zl::Limiter> active_;         // owned by audio thread while playing
-    std::atomic<zl::Limiter*> pending_{nullptr};  // message -> audio
-    std::atomic<zl::Limiter*> retired_{nullptr};  // audio -> message
+    std::unique_ptr<osl::Limiter> active_;         // owned by audio thread while playing
+    std::atomic<osl::Limiter*> pending_{nullptr};  // message -> audio
+    std::atomic<osl::Limiter*> retired_{nullptr};  // audio -> message
     double fs_ = 48000; int maxBlock_ = 512;
     std::atomic<bool> liveDirty_{true};
-    zl::LoudnessMeter loud_; zl::TruePeakMeter tpMeter_;
+    osl::LoudnessMeter loud_; osl::TruePeakMeter tpMeter_;
     float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000; int lastLink_ = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OsLimiterProcessor)

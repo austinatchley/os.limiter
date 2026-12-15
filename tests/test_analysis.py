@@ -1,4 +1,4 @@
-"""C++ analysis (cpp/include/zl/Analysis.h, zl_analyze) vs oslimiter.analysis on identical audio."""
+"""C++ analysis (cpp/include/osl/Analysis.h, osl_analyze) vs oslimiter.analysis on identical audio."""
 import math
 import os
 import subprocess
@@ -16,7 +16,7 @@ from oslimiter import corpus as C  # noqa: E402
 from oslimiter.analysis import measure  # noqa: E402
 from oslimiter.core import Chain  # noqa: E402
 
-BIN = os.path.join(ROOT, "cpp", "build", "zl_analyze")
+BIN = os.path.join(ROOT, "cpp", "build", "osl_analyze")
 TOL = 1e-6          # every metric is deterministic; differences are float rounding only
 SKIP = {"rt_factor"}   # wall-clock
 
@@ -27,7 +27,7 @@ def build():
     if not os.path.exists(BIN) or max(map(os.path.getmtime, srcs)) > os.path.getmtime(BIN):
         os.makedirs(os.path.dirname(BIN), exist_ok=True)
         subprocess.check_call(["g++", "-std=c++17", "-O2", "-I", os.path.join(ROOT, "cpp", "include"),
-                               os.path.join(ROOT, "cpp", "tools", "zl_analyze.cpp"), "-o", BIN])
+                               os.path.join(ROOT, "cpp", "tools", "osl_analyze.cpp"), "-o", BIN])
 
 
 @pytest.fixture(scope="module")

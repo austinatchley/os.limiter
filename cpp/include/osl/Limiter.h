@@ -1,4 +1,4 @@
-// zl::Limiter - the chain. Slots hold std::variant<...> of components; std::visit happens once
+// osl::Limiter - the chain. Slots hold std::variant<...> of components; std::visit happens once
 // per slot per block, so swapping costs nothing per sample. Config keys mirror the Python
 // presets / `--set` syntax: "character", "input_gain_db", "smoother.type", "smoother.order", ...
 #pragma once
@@ -7,7 +7,7 @@
 
 #include "Components.h"
 
-namespace zl {
+namespace osl {
 
 using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector>;
 using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
@@ -170,4 +170,4 @@ private:
     DetectorV det_; LinkerV lnk_; WindowV win_; ReleaseV rel_; SmootherV smo_; TPV tp_;
 };
 
-}  // namespace zl
+}  // namespace osl

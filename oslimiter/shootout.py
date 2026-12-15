@@ -6,13 +6,13 @@ black-box from input/output only. Renders land in the layout listening/blind_tes
 
     python -m oslimiter.shootout shootout.json --corpus '~/mixes/*.wav' --target -9 --out shootout_out
 
-Windows: build zl_host_render natively (Visual Studio) so it can load Windows VST3s; run this script
+Windows: build osl_host_render natively (Visual Studio) so it can load Windows VST3s; run this script
 from Windows Python or from WSL (a Windows .exe host gets its paths translated automatically).
 Plugin paths in the config may be Windows ("C:\\Program Files\\Common Files\\VST3\\...") or /mnt/c/....
 
-shootout.json (run `zl_host_render <plugin> --list-params` to find parameter names):
+shootout.json (run `osl_host_render <plugin> --list-params` to find parameter names):
 {
-  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render",
+  "host": "plugin/build/osl_host_render_artefacts/Release/osl_host_render",
   "contenders": {
     "os.limiter": {"plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",
                    "drive": "Input", "drive_fmt": "{:.2f}", "params": {"Character": "50"}},
@@ -88,7 +88,7 @@ def resolve_host(host):
     for h in (host, host + ".exe"):
         if os.path.isfile(h):
             return os.path.abspath(h)
-    raise FileNotFoundError(f"host not found: {host} (build zl_host_render, see README)")
+    raise FileNotFoundError(f"host not found: {host} (build osl_host_render, see README)")
 
 
 def host_path(host, p):
@@ -176,7 +176,7 @@ def main():
     cfg = json.load(open(a.config))
     if a.only:
         cfg["contenders"] = {k: v for k, v in expand(cfg["contenders"]).items() if any(o in k for o in a.only)}
-    host = resolve_host(cfg.get("host", "plugin/build/zl_host_render_artefacts/Release/zl_host_render"))
+    host = resolve_host(cfg.get("host", "plugin/build/osl_host_render_artefacts/Release/osl_host_render"))
 
     if a.corpus:
         items = C.load_files([os.path.expanduser(p) for p in a.corpus], kind="real")

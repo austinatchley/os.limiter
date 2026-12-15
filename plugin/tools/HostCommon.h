@@ -1,4 +1,4 @@
-// Plugin hosting shared by zl_host_render and zl_shootout: load a VST3/AU, set parameters by id or
+// Plugin hosting shared by osl_host_render and osl_shootout: load a VST3/AU, set parameters by id or
 // name, render a stereo buffer offline with the plugin's latency compensated.
 // Values: plain units for our own (ranged) params, "@0.5" = normalised 0..1, "#text" = parsed by the
 // plugin from display text (e.g. "Gain=#+4.0 dB" for third-party plugins).
@@ -6,7 +6,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-namespace zlhost {
+namespace oslhost {
 
 struct Host {
     juce::AudioPluginFormatManager fm;
@@ -43,7 +43,7 @@ inline bool setParam(juce::AudioPluginInstance& plug, const juce::String& id, co
     return found;
 }
 
-// Call before setting parameters (the order zl_host_render has always used).
+// Call before setting parameters (the order osl_host_render has always used).
 inline void configure(juce::AudioPluginInstance& plug, double fs, int block = 512) {
     plug.setPlayConfigDetails(2, 2, fs, block);
 }
@@ -76,4 +76,4 @@ inline int render(juce::AudioPluginInstance& plug, const juce::AudioBuffer<float
     return lat;
 }
 
-}  // namespace zlhost
+}  // namespace oslhost

@@ -1,8 +1,8 @@
-// zl_bench: C++ port of oslimiter/bench.py. Same modes, options, scoring, CSV and leaderboard.
-//   zl_bench ofat                                    # swap one slot at a time vs baseline
-//   zl_bench grid --grid grids/x.json                # full product of listed variants
-//   zl_bench preset presets/a.json presets/b.json    # compare named presets
-//   zl_bench list
+// osl_bench: C++ port of oslimiter/bench.py. Same modes, options, scoring, CSV and leaderboard.
+//   osl_bench ofat                                    # swap one slot at a time vs baseline
+//   osl_bench grid --grid grids/x.json                # full product of listed variants
+//   osl_bench preset presets/a.json presets/b.json    # compare named presets
+//   osl_bench list
 //   common: --fixtures fixtures/corpus --corpus 'mixes/*.wav' --stems 'stems/**/*.wav'
 //           --character 0.5[,1] --only a,b --over 2 --iso --render N --out bench_out --base p.json
 // The synthetic corpus comes from fixtures (python -m oslimiter.fixtures corpus); real files must be WAV.
@@ -10,10 +10,10 @@
 #include <iostream>
 #include <set>
 
-#include "zl/Offline.h"
+#include "osl/Offline.h"
 
-using namespace zl;
-using namespace zl::offline;
+using namespace osl;
+using namespace osl::offline;
 namespace fsys = std::filesystem;
 
 // metric -> (direction, weight): +1 higher is better (bench.SCORING)
@@ -234,7 +234,7 @@ static std::string labelValue(const Json& v) { return v.text(); }
 
 int main(int argc, char** argv) {
     try {
-        if (argc < 2) { std::fprintf(stderr, "usage: zl_bench ofat|grid|preset|list [presets...] [options]\n"); return 1; }
+        if (argc < 2) { std::fprintf(stderr, "usage: osl_bench ofat|grid|preset|list [presets...] [options]\n"); return 1; }
         std::string mode = argv[1], grid, base, character = "0.5", only, out = "bench_out", fixtures = "fixtures/corpus";
         std::vector<std::string> presets, corpus, stems; double over = 2.0; bool iso = false, noFixtures = false; int renderN = 0;
         std::vector<std::string>* listArg = &presets;

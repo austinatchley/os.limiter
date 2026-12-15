@@ -1,5 +1,5 @@
 // C++ engine tests: block-size invariance, zero allocation on the audio path, live-parameter
-// safety, ceiling under automation. Build+run: see cpp/CMakeLists.txt (target zl_tests).
+// safety, ceiling under automation. Build+run: see cpp/CMakeLists.txt (target osl_tests).
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -7,7 +7,7 @@
 #include <new>
 #include <random>
 
-#include "zl/Limiter.h"
+#include "osl/Limiter.h"
 
 static std::atomic<long> gAllocs{0};
 static std::atomic<bool> gCount{false};
@@ -29,7 +29,7 @@ static std::vector<float> testSignal(int n, unsigned seed) {
     return x;
 }
 
-static void render(zl::Limiter& lim, std::vector<float> x, int block, std::vector<float>& outL, std::vector<float>& outR) {
+static void render(osl::Limiter& lim, std::vector<float> x, int block, std::vector<float>& outL, std::vector<float>& outR) {
     int n = static_cast<int>(x.size() / 2);
     outL.resize(n); outR.resize(n);
     for (int i = 0; i < n; ++i) { outL[i] = x[2 * i]; outR[i] = x[2 * i + 1]; }
@@ -38,11 +38,11 @@ static void render(zl::Limiter& lim, std::vector<float> x, int block, std::vecto
 
 static double tpEstimate(const std::vector<float>& L, const std::vector<float>& R) {
     // conservative check using the engine's own interpolator (independent meter lives in Python tests)
-    double m = 0; const int P = zl::tpfir::kTaps / zl::tpfir::kOS;
+    double m = 0; const int P = osl::tpfir::kTaps / osl::tpfir::kOS;
     for (size_t n = P; n < L.size(); ++n)
-        for (int k = 0; k < zl::tpfir::kOS; ++k) {
+        for (int k = 0; k < osl::tpfir::kOS; ++k) {
             double a = 0, b = 0;
-            for (int j = 0; j < P; ++j) { a += zl::tpfir::kH[k + 4 * j] * L[n - j]; b += zl::tpfir::kH[k + 4 * j] * R[n - j]; }
+            for (int j = 0; j < P; ++j) { a += osl::tpfir::kH[k + 4 * j] * L[n - j]; b += osl::tpfir::kH[k + 4 * j] * R[n - j]; }
             m = std::max({m, std::abs(a), std::abs(b)});
         }
     return 20 * std::log10(m);
@@ -57,20 +57,20 @@ int main() {
                                {"detector.type", "true_peak"}, {"detector.align", "false"},
                                {"tp.type", "hard_clip"}, {"tp.type", "softclip_os"}};
     for (auto& kv : combos) {
-        zl::Config cfg;
+        osl::Config cfg;
         if (std::string(kv[0]) == "detector.align") cfg.set("detector.type=true_peak");   // align=false variant
         cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
         // 1) block-size invariance
         std::vector<float> refL, refR;
-        { zl::Limiter lim; lim.prepare(48000, 4096, cfg); render(lim, x, 4096, refL, refR); }
+        { osl::Limiter lim; lim.prepare(48000, 4096, cfg); render(lim, x, 4096, refL, refR); }
         for (int bs : {1, 7, 64, 333, 1024}) {
-            zl::Limiter lim; lim.prepare(48000, 4096, cfg);
+            osl::Limiter lim; lim.prepare(48000, 4096, cfg);
             std::vector<float> L, R; render(lim, x, bs, L, R);
             double md = 0; for (int i = 0; i < N; ++i) md = std::max<double>(md, std::abs(L[i] - refL[i]) + std::abs(R[i] - refR[i]));
             CHECK(md == 0.0, (std::string("block-size invariance ") + kv[1] + " bs=" + std::to_string(bs)).c_str());
         }
         // 2) zero allocations on the audio path, incl. live parameter changes
-        zl::Limiter lim; lim.prepare(48000, 512, cfg);
+        osl::Limiter lim; lim.prepare(48000, 512, cfg);
         std::vector<float> L(512), R(512);
         gAllocs = 0; gCount = true;
         for (int b = 0; b < 200; ++b) {
@@ -83,7 +83,7 @@ int main() {
     }
     // 3) ceiling + finiteness under heavy random automation
     {
-        zl::Config cfg; zl::Limiter lim; lim.prepare(48000, 256, cfg);
+        osl::Config cfg; osl::Limiter lim; lim.prepare(48000, 256, cfg);
         std::mt19937 rng(3); std::uniform_real_distribution<double> u(0, 1);
         std::vector<float> L(N), R(N);
         for (int i = 0; i < N; ++i) { L[i] = x[2 * i]; R[i] = x[2 * i + 1]; }

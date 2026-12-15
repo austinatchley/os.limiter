@@ -1,10 +1,10 @@
-// zl_meter in.wav : prints "momentary shortterm integrated truepeak" from the C++ meters (for tests).
+// osl_meter in.wav : prints "momentary shortterm integrated truepeak" from the C++ meters (for tests).
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <vector>
-#include "zl/Meters.h"
+#include "osl/Meters.h"
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
     std::ifstream f(argv[1], std::ios::binary); std::vector<char> b((std::istreambuf_iterator<char>(f)), {});
@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
         if (!std::memcmp(&b[o], "data", 4)) { d = reinterpret_cast<const float*>(&b[o + 8]); n = sz / 4 / ch; }
         o += 8 + sz + (sz & 1);
     }
-    zl::LoudnessMeter lm; lm.prepare(fs); zl::TruePeakMeter tp; tp.reset();
+    osl::LoudnessMeter lm; lm.prepare(fs); osl::TruePeakMeter tp; tp.reset();
     for (size_t i = 0; i < n; ++i) { double l = d[i * ch], r = d[i * ch + (ch > 1)]; lm.push(l, r); tp.push(l, r); }
     std::printf("%.4f %.4f %.4f %.4f\n", lm.momentary(), lm.shortTerm(), lm.integrated(), tp.heldDb());
 }

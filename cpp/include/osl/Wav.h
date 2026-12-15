@@ -1,4 +1,4 @@
-// zl::Wav - minimal WAV reader/writer for the offline tools (PCM 16/24, float 32; writes float 32).
+// osl::Wav - minimal WAV reader/writer for the offline tools (PCM 16/24, float 32; writes float 32).
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace zl {
+namespace osl {
 
 struct Wav { int fs = 48000, ch = 2; std::vector<float> d; };  // interleaved
 
@@ -82,4 +82,4 @@ inline void deinterleave(const Wav& w, std::vector<double>& l, std::vector<doubl
     for (size_t i = 0; i < n; ++i) { l[i] = w.d[i * w.ch]; r[i] = w.d[i * w.ch + (w.ch > 1 ? 1 : 0)]; }
 }
 
-}  // namespace zl
+}  // namespace osl

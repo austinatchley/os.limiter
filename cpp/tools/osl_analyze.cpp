@@ -1,23 +1,23 @@
-// zl_analyze: C++ port of oslimiter.analysis.measure. Prints "metric value" lines.
-//   zl_analyze in_gained.wav out.wav --gr gr.wav --tpgr tpgr.wav [--latency N] [--cpu S]
+// osl_analyze: C++ port of oslimiter.analysis.measure. Prints "metric value" lines.
+//   osl_analyze in_gained.wav out.wav --gr gr.wav --tpgr tpgr.wav [--latency N] [--cpu S]
 //              [--onsets i,j,...|none] [--probe name:f:ref ...]
 // gr.wav: stage-1 GR per channel (dB), tpgr.wav: TP-stage GR (dB, mono), aligned with out.wav.
 #include <cstdio>
 #include <cstring>
 #include <sstream>
 
-#include "zl/Analysis.h"
-#include "zl/Wav.h"
+#include "osl/Analysis.h"
+#include "osl/Wav.h"
 
-using namespace zl::analysis;
+using namespace osl::analysis;
 
-static Stereo load(const char* p) { Stereo s; zl::deinterleave(zl::readWav(p), s.l, s.r); return s; }
+static Stereo load(const char* p) { Stereo s; osl::deinterleave(osl::readWav(p), s.l, s.r); return s; }
 
 int main(int argc, char** argv) {
-    if (argc < 3) { std::fprintf(stderr, "usage: zl_analyze in.wav out.wav --gr gr.wav --tpgr tpgr.wav [...]\n"); return 1; }
+    if (argc < 3) { std::fprintf(stderr, "usage: osl_analyze in.wav out.wav --gr gr.wav --tpgr tpgr.wav [...]\n"); return 1; }
     try {
         Stereo x = load(argv[1]), y = load(argv[2]);
-        const double fs = zl::readWav(argv[2]).fs;
+        const double fs = osl::readWav(argv[2]).fs;
         Traces tr; std::vector<Probe> probes; std::vector<int64_t> ons; bool haveOns = false;
         tr.tpGr.assign(y.size(), 0.0); tr.grL.assign(y.size(), 0.0); tr.grR.assign(y.size(), 0.0);
         for (int i = 3; i < argc; ++i) {

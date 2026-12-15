@@ -1,5 +1,5 @@
-// zl_process: C++ port of the Python CLI (python -m oslimiter). Process a file with a preset and overrides.
-//   zl_process in.wav out.wav [--preset presets/recommended.json] [--gain 2] [--ceiling -0.6]
+// osl_process: C++ port of the Python CLI (python -m oslimiter). Process a file with a preset and overrides.
+//   osl_process in.wav out.wav [--preset presets/recommended.json] [--gain 2] [--ceiling -0.6]
 //              [--character 0..100] [--set slot.param=value ...] [--null removed.wav] [--gr gr.wav]
 //              [--bits 16|24|32]
 // --null writes output - gained input (the limiter's delta); --gr writes the GR trace: L, R, TP
@@ -7,11 +7,11 @@
 #include <cstdio>
 #include <cstring>
 
-#include "zl/Offline.h"
+#include "osl/Offline.h"
 
-using namespace zl;
-using namespace zl::offline;
-using zl::analysis::Stereo;
+using namespace osl;
+using namespace osl::offline;
+using osl::analysis::Stereo;
 
 static Wav toWav(const std::vector<const std::vector<double>*>& chans, int fs) {
     Wav w; w.fs = fs; w.ch = static_cast<int>(chans.size());
@@ -25,7 +25,7 @@ static Wav toWav(const std::vector<const std::vector<double>*>& chans, int fs) {
 int main(int argc, char** argv) {
     try {
         if (argc < 3) {
-            std::fprintf(stderr, "usage: zl_process in.wav out.wav [--preset p.json] [--gain dB] [--ceiling dB] "
+            std::fprintf(stderr, "usage: osl_process in.wav out.wav [--preset p.json] [--gain dB] [--ceiling dB] "
                                  "[--character 0..100] [--set k=v ...] [--null f.wav] [--gr f.wav] [--bits 16|24|32]\n");
             return 1;
         }

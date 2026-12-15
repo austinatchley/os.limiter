@@ -1,7 +1,7 @@
-// zl_shootout: C++ port of oslimiter/shootout.py. Loudness-matched shootout between limiter plugins
+// osl_shootout: C++ port of oslimiter/shootout.py. Loudness-matched shootout between limiter plugins
 // (ours, Pro-L 2, Ozone, any VST3/AU), hosted in-process.
 //
-//   zl_shootout shootout.json [--corpus '~/mixes/*.wav' ...] [--target -9] [--out shootout_out]
+//   osl_shootout shootout.json [--corpus '~/mixes/*.wav' ...] [--target -9] [--out shootout_out]
 //               [--subtype PCM_24|PCM_16|FLOAT] [--only name ...] [--fixtures fixtures/corpus]
 //
 // Every contender is driven, per file, to the same integrated loudness by bisecting its own gain
@@ -14,11 +14,11 @@
 #include <iostream>
 
 #include "HostCommon.h"
-#include "zl/Offline.h"
+#include "osl/Offline.h"
 
-using namespace zl;
-using namespace zl::offline;
-using zl::analysis::Stereo;
+using namespace osl;
+using namespace osl::offline;
+using osl::analysis::Stereo;
 namespace fsys = std::filesystem;
 
 // ------------------------------------------------------------------------------ config
@@ -104,16 +104,16 @@ static Stereo fromBuffer(const juce::AudioBuffer<float>& b) {
     return s;
 }
 
-// A fresh instance per render, as the Python tool gets from one zl_host_render process per render.
-static Stereo renderPlugin(zlhost::Host& host, const Stereo& x, const std::vector<std::pair<std::string, std::string>>& params) {
+// A fresh instance per render, as the Python tool gets from one osl_host_render process per render.
+static Stereo renderPlugin(oslhost::Host& host, const Stereo& x, const std::vector<std::pair<std::string, std::string>>& params) {
     juce::String err;
     auto plug = host.create(kFs, 512, err);
     if (!plug) throw std::runtime_error(("load failed: " + err).toStdString());
-    zlhost::configure(*plug, kFs, 512);
+    oslhost::configure(*plug, kFs, 512);
     for (auto& [k, v] : params)
-        if (!zlhost::setParam(*plug, k, v)) throw std::runtime_error("unknown param " + k);
+        if (!oslhost::setParam(*plug, k, v)) throw std::runtime_error("unknown param " + k);
     juce::AudioBuffer<float> in = toBuffer(x), out;
-    zlhost::render(*plug, in, out, kFs, 512);
+    oslhost::render(*plug, in, out, kFs, 512);
     return fromBuffer(out);
 }
 
@@ -136,7 +136,7 @@ static std::vector<double> xcorr(const Stereo& y, const Stereo& x, int64_t maxLa
 }
 
 // shootout.render_aligned: pad with silence, render, remove any latency the host missed.
-static Stereo renderAligned(zlhost::Host& host, const Stereo& x, const std::vector<std::pair<std::string, std::string>>& params,
+static Stereo renderAligned(oslhost::Host& host, const Stereo& x, const std::vector<std::pair<std::string, std::string>>& params,
                             double padS = 0.25) {
     const int64_t pad = static_cast<int64_t>(padS * kFs), n = static_cast<int64_t>(x.size());
     Stereo xp; xp.l.assign((size_t)(n + 2 * pad), 0.0); xp.r = xp.l;
@@ -152,7 +152,7 @@ static Stereo renderAligned(zlhost::Host& host, const Stereo& x, const std::vect
 struct Match { double drive; Stereo y; double lufs; };
 
 // shootout.match: bisect the drive so the output hits `target` LUFS-I.
-static Match match(zlhost::Host& host, const Contender& c, const Stereo& x, double target,
+static Match match(oslhost::Host& host, const Contender& c, const Stereo& x, double target,
                    double lo = -6.0, double hi = 24.0, double tol = 0.05, int iters = 9) {
     Match best{};
     for (int it = 0; it < iters; ++it) {
@@ -230,7 +230,7 @@ static void write(const std::string& path, const Stereo& s, const std::string& s
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI init;
     try {
-        if (argc < 2) { std::fprintf(stderr, "usage: zl_shootout config.json [--corpus globs...] [--target -9] [--out dir] [--subtype PCM_24] [--only names...] [--fixtures dir]\n"); return 1; }
+        if (argc < 2) { std::fprintf(stderr, "usage: osl_shootout config.json [--corpus globs...] [--target -9] [--out dir] [--subtype PCM_24] [--only names...] [--fixtures dir]\n"); return 1; }
         std::string config = argv[1], out = "shootout_out", subtype = "PCM_24", fixtures = "fixtures/corpus";
         double target = -9.0; std::vector<std::string> corpus, only; std::vector<std::string>* list = nullptr;
         for (int i = 2; i < argc; ++i) {
@@ -250,10 +250,10 @@ int main(int argc, char** argv) {
         if (!only.empty())
             contenders.erase(std::remove_if(contenders.begin(), contenders.end(), [&](const Contender& c) {
                 for (auto& o : only) if (c.name.find(o) != std::string::npos) return false; return true; }), contenders.end());
-        std::map<std::string, std::unique_ptr<zlhost::Host>> hosts;
+        std::map<std::string, std::unique_ptr<oslhost::Host>> hosts;
         for (auto& c : contenders) {
             if (hosts.count(c.plugin)) continue;
-            auto h = std::make_unique<zlhost::Host>();
+            auto h = std::make_unique<oslhost::Host>();
             if (auto e = h->find(c.plugin); e.isNotEmpty()) throw std::runtime_error(e.toStdString());
             hosts[c.plugin] = std::move(h);
         }

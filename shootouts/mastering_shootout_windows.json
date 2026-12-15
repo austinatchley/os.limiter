@@ -1,6 +1,6 @@
 {
   "_comment": "Windows paths (works from Windows Python or WSL). Calibrated against Pro-L 2 and Ozone 9 by rendering a quiet signal: Pro-L's Output Level text must not have a 'dB' suffix (it parses to -30), and Ozone 9 misparses negative text and mode names, so it uses normalised values (threshold and ceiling are -20..0 dB; modes are in menu order). Drive = small-signal gain in dB.",
-  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render.exe",
+  "host": "plugin/build/osl_host_render_artefacts/Release/osl_host_render.exe",
   "contenders": {
     "os.limiter": {
       "plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",

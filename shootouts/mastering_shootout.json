@@ -1,6 +1,6 @@
 {
-  "_comment": "One mix -> every version, loudness-matched. macOS paths; confirm names with: zl_host_render '<plugin>' --list-params, then fix params/sweep values to match exactly.",
-  "host": "plugin/build/zl_host_render_artefacts/Release/zl_host_render",
+  "_comment": "One mix -> every version, loudness-matched. macOS paths; confirm names with: osl_host_render '<plugin>' --list-params, then fix params/sweep values to match exactly.",
+  "host": "plugin/build/osl_host_render_artefacts/Release/osl_host_render",
   "contenders": {
     "os.limiter": {
       "plugin": "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3",

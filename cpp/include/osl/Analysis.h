@@ -1,4 +1,4 @@
-// zl::analysis - offline measurements, a port of oslimiter/analysis.py (tests/test_analysis.py
+// osl::analysis - offline measurements, a port of oslimiter/analysis.py (tests/test_analysis.py
 // compares every metric with the Python reference on the same audio). Allocates freely: never
 // call from the audio thread.
 #pragma once
@@ -11,7 +11,7 @@
 #include "Fft.h"
 #include "Meters.h"
 
-namespace zl::analysis {
+namespace osl::analysis {
 
 // Stereo signal, one vector per channel (numpy shape (n, 2) transposed).
 struct Stereo {
@@ -257,4 +257,4 @@ inline std::map<std::string, double> measure(const Stereo& xInGained, const Ster
     return m;
 }
 
-}  // namespace zl::analysis
+}  // namespace osl::analysis
