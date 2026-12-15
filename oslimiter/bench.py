@@ -69,6 +69,7 @@ def _iso_process(cfg, x, target, iters=4):
     g = cfg.get("input_gain_db", 0.0)
     hist = []
     for _ in range(iters):
+        rendered = g
         chain = Chain(merge_config(cfg, {"input_gain_db": g}))
         out, ctx = _process(chain, x, return_ctx=True)
         err = target - lufs_i(out, C.FS)
@@ -81,7 +82,7 @@ def _iso_process(cfg, x, target, iters=4):
         else:
             g = g + err * 1.2
         g = float(np.clip(g, -6, 12))
-    ctx.sig["drive_db"] = g
+    ctx.sig["drive_db"] = rendered   # the gain `out` was rendered with, even if not converged
     return out, ctx
 
 
@@ -127,7 +128,8 @@ def leaderboard(df):
             score += w * r.fillna(0.5).values
     agg["score"] = score / sum(w for k, (d, w) in SCORING.items() if k in agg)
     agg.loc[~agg.tp_ok, "score"] -= 1.0           # hard constraint
-    return agg.sort_values("score", ascending=False)
+    # groupby leaves the index in name order; a stable sort keeps that order for exact ties
+    return agg.sort_values("score", ascending=False, kind="stable")
 
 
 def pareto(agg, cols=("lufs_out", "punch", "sub_h3", "gmod_lf")):
