@@ -1,6 +1,9 @@
 {
   "_doc": "Character 85 + crest release: cleanest low end, costs loudness efficiency.",
   "character": 0.85,
+  "detector": {
+    "type": "bass_aware"
+  },
   "linker": {
     "type": "correlation"
   },

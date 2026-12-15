@@ -139,3 +139,15 @@ def test_sample_rate_ceiling(fs):
     x = np.stack([np.sin(2 * np.pi * 50 * t)] * 2, 1) + 0.6 * rng.standard_normal((fs, 2))
     y = Chain({}).process(x * 1.5, fs)
     assert true_peak_db(y) <= CEIL + TOL
+
+
+def test_bass_aware_threshold():
+    """Sustained sub uses the chain threshold (clean); bass-free material gets it raised by raise_db."""
+    fs = 48000
+    t = np.arange(2 * fs) / fs
+    for f0, want in ((41.0, 1.0), (1000.0, 0.0)):
+        x = np.stack([1.2 * np.sin(2 * np.pi * f0 * t)] * 2, axis=1)
+        _, ctx = Chain({"detector": {"type": "bass_aware"}}).process(x, fs, return_ctx=True)
+        assert abs(ctx.sig["bass"][fs:].mean() - want) < 0.02
+        _, ref = Chain({"detector": {"type": "peak"}, "headroom_db": 0.3 - 1.3 * (1 - want)}).process(x, fs, return_ctx=True)
+        assert np.allclose(ctx.sig["det"][:, fs:], ref.sig["det"][:, fs:], atol=0.05)

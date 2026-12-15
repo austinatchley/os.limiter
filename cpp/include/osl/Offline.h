@@ -29,6 +29,7 @@ inline const std::vector<ComponentInfo>& registry() {
         {"detector", "peak", "Sample-peak |x| per channel. Zero latency."},
         {"detector", "true_peak", "4x polyphase true-peak in the stage-1 detector. align=True delays the audio by the interpolator latency (honest lookahead); align=False keeps zero latency but the detector is that many samples late."},
         {"detector", "slope_predict", "Zero-lookahead anticipation: extrapolate the dB slope of a fast peak envelope horizon_ms ahead, capped at cap_db."},
+        {"detector", "bass_aware", "Sample peak with a bass-dependent threshold: raise_db higher on normal material, back to the chain threshold when content below lp_hz dominates."},
         {"linker", "dual_mono", "Independent channels."},
         {"linker", "fixed", "r' = (1-amount) r + amount max(rL, rR). amount=1 is classic full link."},
         {"linker", "correlation", "Amount follows running L/R correlation: min + (max-min) * clamp((rho-thr)/(1-thr))^slope."},

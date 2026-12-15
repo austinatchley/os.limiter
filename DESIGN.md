@@ -25,6 +25,8 @@ in ─► InputGain ─┬──────────────────
 * **Stage 1 (primary, "musical")**: zero lookahead. Its gain is a function of past and present samples only. It does the 1.5–2 dB of loudness work and sets the punch and sub behaviour.
 * **Stage 2 (true-peak, "policing")**: removes only what stage 1 physically cannot catch without lookahead (the first ~0.1–1 ms of each transient) and inter-sample peaks. On the test material it is active **0.01–1 % of the time**.
 * T = ceiling − 0.3 dB (`--tp-headroom`). Stage 1 aims slightly under the ceiling, so stage 2 touches only overshoots.
+  Since the December 2026 listening test the default detector (`bass_aware`) raises T by 1.3 dB, to 1 dB over the ceiling, on normal material. The TP stage then takes the last dB, which needs less drive and disturbs the midrange less, at some cost in punch. When content below 150 Hz holds 70–90 % of the power, T glides back to ceiling − 0.3 dB: the TP stage is too fast for sub and would distort it (41 Hz H3 −28 dB instead of −50 dB).
+  Evidence: one listener, two songs, blind, equal LUFS. Overall score 74 for this tuning, 65 with the threshold raised everywhere, 54 for the old tuning (63 ms release, T = ceiling − 0.3 dB). It scored lowest of the three on low end (51 / 59 / 62).
 
 ---
 

@@ -17,7 +17,7 @@ from oslimiter import corpus as C  # noqa: E402
 HOST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_host_render_artefacts/*/osl_host_render*")) or [None])[0]
 VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]
 ENGINE = os.path.join(ROOT, "cpp/build/osl_render")
-BASE = {"smoother.order": "3", "release.type": "one_pole", "linker.min": "0.5", "linker.max": "1"}
+BASE = {"detector.type": "bass_aware", "smoother.order": "3", "release.type": "one_pole", "linker.min": "0.5", "linker.max": "1"}
 CASES = [
     ([], {}),
     (["Character=20"], {"character": "0.2"}),

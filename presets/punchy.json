@@ -1,6 +1,9 @@
 {
   "_doc": "Character 20: fast, loud-efficient, lets more sub ripple through.",
   "character": 0.2,
+  "detector": {
+    "type": "bass_aware"
+  },
   "linker": {
     "type": "correlation"
   },

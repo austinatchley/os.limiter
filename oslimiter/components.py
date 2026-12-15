@@ -92,6 +92,26 @@ class SlopePredictDetector(Component):
         ctx.sig["det"] = det
 
 
+@register("detector", "bass_aware")
+class BassAwareDetector(Component):
+    DOC = ("Sample peak with a bass-dependent threshold: raise_db higher on normal material, so the "
+           "short TP stage takes the last dB; back to the chain threshold when content below lp_hz "
+           "dominates (power share lo..hi), where that stage would distort a sustained sub.")
+    DEFAULTS = {"raise_db": 1.3, "lo": 0.7, "hi": 0.9, "lp_hz": 150.0, "avg_ms": 50.0, "glide_ms": 20.0}
+
+    def process(self, ctx):
+        mono = 0.5 * (ctx.x[:, 0] + ctx.x[:, 1])
+        sos = signal.butter(4, self.p["lp_hz"], "low", fs=ctx.fs, output="sos")
+        lf = signal.sosfilt(sos, mono)
+        smooth = lambda v, a: signal.lfilter([1 - a], [1, -a], v)  # noqa: E731
+        a = ms_coef(self.p["avg_ms"], ctx.fs)
+        share = smooth(lf * lf, a) / (smooth(mono * mono, a) + 1e-12)
+        bass = np.clip((share - self.p["lo"]) / max(self.p["hi"] - self.p["lo"], 1e-6), 0.0, 1.0)
+        bass = smooth(bass, ms_coef(self.p["glide_ms"], ctx.fs))
+        ctx.sig["bass"] = bass
+        ctx.sig["det"] = _db_over(np.abs(ctx.x).T, ctx.thr_db + self.p["raise_db"] * (1.0 - bass))
+
+
 # =============================================================================== linkers
 @register("linker", "dual_mono")
 class DualMono(Component):
@@ -215,7 +235,7 @@ class LFTrackedWindow(Component):
 @register("release", "one_pole")
 class OnePoleRelease(Component):
     DOC = "Single exponential release (instant attack)."
-    CHARACTER = {"release_ms": (20.0, 200.0, "geo")}
+    CHARACTER = {"release_ms": (11.0, 110.0, "geo")}
 
     def process(self, ctx):
         a = ms_coef(self.p["release_ms"], ctx.fs)

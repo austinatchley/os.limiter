@@ -54,7 +54,7 @@ int main() {
     const char* combos[][2] = {{"smoother.type", "cascade"}, {"smoother.type", "slew_jerk"}, {"smoother.type", "smoothstep"},
                                {"release.type", "crest"}, {"release.type", "one_pole"}, {"detector.type", "slope_predict"},
                                {"window.type", "fixed"}, {"linker.type", "dual_mono"}, {"window.type", "note"},
-                               {"detector.type", "true_peak"}, {"detector.align", "false"},
+                               {"detector.type", "bass_aware"}, {"detector.type", "true_peak"}, {"detector.align", "false"},
                                {"tp.type", "hard_clip"}, {"tp.type", "softclip_os"}};
     for (auto& kv : combos) {
         osl::Config cfg;

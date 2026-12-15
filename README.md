@@ -16,7 +16,7 @@ Every `[slot]` holds a swappable component:
 
 | Slot | Variants (★ = recommended) |
 |---|---|
-| detector | ★`peak`, `slope_predict`, `true_peak` (4x interpolated; adds 10 samples of latency) |
+| detector | ★`bass_aware` (threshold drops when sub dominates), `peak`, `slope_predict`, `true_peak` (4x interpolated; adds 10 samples of latency) |
 | linker | ★`correlation` (AL-1-style thr/min/max/slope), `dual_mono`, `fixed`, `mid_weighted` |
 | window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note`, `none` |
 | release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
@@ -46,7 +46,7 @@ cpp/tests/           C++ tests: block-size invariance, zero allocations, automat
 plugin/              JUCE 8 plugin (VST3/AU/Standalone), osl_host_render (renders through the real binary), osl_shootout,
                      osl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
 listening/           blind_test.html: blind MUSHRA-style rating + ABX, loudness-matched, CSV export
-tests/               pytest: properties (57), C++ parity (17), plugin parity (10), meters vs Python (15)
+tests/               pytest: properties (71), C++ parity (26), plugin parity (11), meters vs Python (15)
 DESIGN.md            DSP research and rationale; TESTING.md: the full agentic + human test plan
 legacy/              the first single-file prototype (kept for its --compare tool)
 ```
@@ -122,8 +122,8 @@ WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 a
 | Control | Mapping |
 |---|---|
 | Input | −12…+24 dB, 20 ms glide |
-| Ceiling | −3…0 dBTP (default −0.6). The stage-1 threshold sits 0.3 dB below it |
-| Character | 0–100 %. Moves the hold window from 0.5 ms to the wavelength-tracked value (5–20 ms), release 20→200 ms, smoother τ 0.15→1.2 ms |
+| Ceiling | −3…0 dBTP (default −0.6). The stage-1 threshold sits 1 dB above it, so the TP stage takes the last dB, and drops to 0.3 dB below it when content under 150 Hz dominates, which keeps sustained sub clean |
+| Character | 0–100 %. Moves the hold window from 0.5 ms to the wavelength-tracked value (5–20 ms), release 11→110 ms (35 ms at 50 %), smoother τ 0.15→1.2 ms |
 | Stereo Link | Auto (correlation, 50–100 %), Dual Mono, Full |
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
 
@@ -187,12 +187,14 @@ These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted 
 
 | preset | drive | punch | sub H3 (41 Hz) | sub IMD | SMPTE IMD | image wander |
 |---|---|---|---|---|---|---|
-| **recommended** | −0.05 dB | −0.17 | −55.5 dB | −67.5 dB | −66.5 dB | 0.08 dB |
-| sub_safe | +4.30 dB | +0.57 | −102.8 dB | −104.5 dB | −109.6 dB | 0.07 dB |
-| al1_style | 0.00 dB | −0.21 | −59.5 dB | −49.5 dB | −87.7 dB | 0.31 dB |
-| classic | −0.12 dB | −0.21 | −40.5 dB | −36.5 dB | −46.5 dB | 0.00 dB |
-| recommended_dual | +0.04 dB | −0.23 | −53.3 dB | −63.4 dB | −62.8 dB | 0.04 dB |
-| punchy | −0.28 dB | −0.31 | −39.3 dB | −32.0 dB | −45.4 dB | 0.07 dB |
+| **recommended** | 0.00 dB | −0.34 | −50.1 dB | −52.9 dB | −61.4 dB | 0.04 dB |
+| sub_safe | +3.01 dB | −0.05 | −102.8 dB | −104.5 dB | −109.6 dB | 0.04 dB |
+| al1_style | +1.78 dB | +0.28 | −59.5 dB | −49.5 dB | −87.7 dB | 0.32 dB |
+| classic | +0.89 dB | 0.00 | −40.3 dB | −43.8 dB | −46.3 dB | 0.00 dB |
+| recommended_dual | +0.31 dB | −0.33 | −52.9 dB | −55.6 dB | −62.8 dB | 0.04 dB |
+| punchy | −0.12 dB | −0.38 | −34.4 dB | −36.2 dB | −40.3 dB | 0.04 dB |
+
+`al1_style` and `classic` are fixed reference points: they keep the `peak` detector and a 63 ms release.
 
 Main findings:
 
