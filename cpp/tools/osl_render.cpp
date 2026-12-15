@@ -10,12 +10,12 @@
 #include "osl/Limiter.h"
 #include "osl/Wav.h"
 
-using osl::Wav; using osl::readWav; using osl::writeWav;
+using osl::Wav; using osl::readAudio; using osl::writeWav;
 
 int main(int argc, char** argv) {
     if (argc < 3) { std::cerr << "usage: osl_render in.wav out.wav [--block N] [key=value ...]\n"; return 1; }
     try {
-        Wav in = readWav(argv[1]);
+        Wav in = readAudio(argv[1]);
         osl::Config cfg; int block = 512;
         for (int i = 3; i < argc; ++i) {
             if (!std::strcmp(argv[i], "--block") && i + 1 < argc) block = std::atoi(argv[++i]);

@@ -3,7 +3,7 @@
 //              [--character 0..100] [--set slot.param=value ...] [--null removed.wav] [--gr gr.wav]
 //              [--bits 16|24|32]
 // --null writes output - gained input (the limiter's delta); --gr writes the GR trace: L, R, TP
-// (dB, negative). Output is latency-compensated and aligned with the input. WAV only.
+// (dB, negative). Output is latency-compensated and aligned with the input. Reads WAV, AIFF or FLAC.
 #include <cstdio>
 #include <cstring>
 

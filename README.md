@@ -65,7 +65,7 @@ python -m oslimiter mix.wav out.wav --preset presets/recommended.json --gain 2 -
 python -m oslimiter mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
 ```
 
-`cpp/build/osl_process` takes the same arguments (WAV only) and gives the same output from the C++ engine.
+`cpp/build/osl_process` takes the same arguments (WAV, AIFF or FLAC in) and gives the same output from the C++ engine.
 
 Benchmark your own material at equal loudness and render for blind listening:
 
@@ -73,7 +73,7 @@ Benchmark your own material at equal loudness and render for blind listening:
 python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
 ```
 
-`cpp/build/osl_bench` takes the same arguments and writes the same files, several times faster. It reads WAV only (convert FLAC/AIFF first) and takes the synthetic corpus from `fixtures/corpus`. `tests/test_bench.py` checks it against stored Python results.
+`cpp/build/osl_bench` takes the same arguments and writes the same files, several times faster. It reads WAV, AIFF and FLAC and takes the synthetic corpus from `fixtures/corpus`. `tests/test_bench.py` checks it against stored Python results.
 
 Then open `listening/blind_test.html` in Chrome and pick `bench_out/renders`. Drop Pro-L 2 renders into `bench_out/renders/prol2/` with the same file names; render them from the sources in `bench_out/inputs/`.
 
@@ -157,7 +157,7 @@ python -m oslimiter.shootout shootouts/mastering_shootout.json --corpus ~/mixes/
 
 Check the parameter names and values against `--list-params` first, because value-text parsing is plugin-specific. `shootouts/self_test.json` runs the pipeline with only our plugin.
 
-`osl_shootout` is the same tool in C++ (same config files, options and outputs). It hosts the plugins in its own process, so on Windows it needs neither Python nor WSL path translation. Input files must be WAV, and without `--corpus` it uses the synthetic mixes in `fixtures/corpus`:
+`osl_shootout` is the same tool in C++ (same config files, options and outputs). It hosts the plugins in its own process, so on Windows it needs neither Python nor WSL path translation. Input files can be WAV, AIFF or FLAC, and without `--corpus` it uses the synthetic mixes in `fixtures/corpus`:
 
 ```bash
 plugin/build/osl_shootout_artefacts/Release/osl_shootout shootouts/mastering_shootout_windows.json --corpus "C:/mixes/song.wav" --target -9 --out prints_song
