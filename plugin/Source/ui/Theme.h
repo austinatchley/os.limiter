@@ -2,6 +2,7 @@
 // instrument panels and one phosphor accent. All vector-drawn so it scales cleanly.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <BinaryData.h>
 
 namespace ui {
 
@@ -11,13 +12,34 @@ inline const juce::Colour well{0xff0a0b0c}, wellEdge{0xff2b3036}, groove{0xff050
 inline const juce::Colour text{0xffd3d7dc}, dim{0xff7c858f}, faint{0xff464c53}, engrave{0xff5b636c};
 inline const juce::Colour accent{0xff6fe3c6}, accentDim{0xff2a5a50};   // phosphor mint
 inline const juce::Colour gr{0xfff0b25a}, tp{0xffff7a59}, over{0xffff4d4d}, ok{0xff7fd88b};
+inline const juce::Colour level{0xff9db3c4};   // input level: cool slate, distinct from the output's mint
 }  // namespace col
 
+// Embedded typefaces (plugin/Resources/fonts, SIL OFL): Inter for legends and text, JetBrains Mono
+// for every number, so the panel looks the same on macOS, Windows and Linux.
+struct Typefaces {
+    juce::Typeface::Ptr sans, sansBold, mono, monoBold;
+    static const Typefaces& get() {
+        static const Typefaces t;
+        return t;
+    }
+
+private:
+    Typefaces()
+        : sans(load(BinaryData::InterRegular_ttf, BinaryData::InterRegular_ttfSize)),
+          sansBold(load(BinaryData::InterSemiBold_ttf, BinaryData::InterSemiBold_ttfSize)),
+          mono(load(BinaryData::JetBrainsMonoRegular_ttf, BinaryData::JetBrainsMonoRegular_ttfSize)),
+          monoBold(load(BinaryData::JetBrainsMonoBold_ttf, BinaryData::JetBrainsMonoBold_ttfSize)) {}
+    static juce::Typeface::Ptr load(const char* data, int size) {
+        return juce::Typeface::createSystemTypefaceFor(data, static_cast<size_t>(size));
+    }
+};
+
 inline juce::Font sans(float h, bool bold = false) {
-    return juce::Font(juce::FontOptions(h, bold ? juce::Font::bold : juce::Font::plain));
+    return juce::Font(juce::FontOptions(bold ? Typefaces::get().sansBold : Typefaces::get().sans).withHeight(h));
 }
 inline juce::Font mono(float h, bool bold = false) {
-    return juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), h, bold ? juce::Font::bold : juce::Font::plain));
+    return juce::Font(juce::FontOptions(bold ? Typefaces::get().monoBold : Typefaces::get().mono).withHeight(h));
 }
 // spaced small caps used for engraved panel legends
 inline void legend(juce::Graphics& g, const juce::String& s, juce::Rectangle<float> r, juce::Colour c = col::dim,
@@ -40,6 +62,7 @@ inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r, float rad = 6.
 class LookAndFeel : public juce::LookAndFeel_V4 {
 public:
     LookAndFeel() {
+        setDefaultSansSerifTypeface(Typefaces::get().sans);   // popup menus, text editors, tooltips
         setColour(juce::Slider::textBoxTextColourId, col::text);
         setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);

@@ -7,7 +7,7 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     gain.attach(st, "input_gain", 0.0, "Input gain into the limiter. Glides over 20 ms, so it can be automated without zipper noise.");
     gain.slider.getProperties().set("bipolarFrom", 0.0);
     ceiling.attach(st, "ceiling", -0.6, "Output ceiling in dBTP. Held by a separate 4x-oversampled true-peak stage "
-                                         "(0.5 ms lookahead, Hann-shaped gain), verified against a 16x reference meter.");
+                                         "(0.5 ms lookahead, Hann-shaped gain), checked against a 16x reference meter.");
     character.attach(st, "character", 50.0,
                      "Sets how long the gain is held around low-frequency peaks.\n"
                      "Left: short hold, fast recovery, more punch.\n"
@@ -122,7 +122,7 @@ void OsLimiterEditor::Body::paint(juce::Graphics& g) {
     g.setColour(col::accent); g.drawText("os.", hdr.removeFromLeft(wOs + 1), Justification::centredLeft);
     g.setColour(col::text); g.setFont(sans(22.f).withExtraKerningFactor(0.04f));
     g.drawText("limiter", hdr.removeFromLeft(80), Justification::centredLeft);
-    g.setColour(col::faint); g.setFont(sans(10.5f));
+    g.setColour(col::dim); g.setFont(sans(10.5f));
     g.drawText("by os.10  /  v" JucePlugin_VersionString, hdr.removeFromLeft(120).translated(2, 3), Justification::centredLeft);
 
     section(g, secGain, "Gain");
@@ -137,7 +137,7 @@ void OsLimiterEditor::Body::paint(juce::Graphics& g) {
     g.setColour(Colours::white.withAlpha(0.04f)); g.drawRoundedRectangle(f.reduced(0.5f), 8.f, 1.f);
     legend(g, "Engine", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedBottom(14), col::dim, Justification::centredLeft, 10.f);
     g.setColour(col::faint); g.setFont(sans(9.f));
-    g.drawText("component A/B", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedTop(18), Justification::centredLeft);
+    g.drawText("developer A/B", f.withTrimmedLeft(16).removeFromLeft(90).withTrimmedTop(18), Justification::centredLeft);
     int x = 18 + 16 + 110;
     for (auto* n : {"Smoother", "Release", "Hold window"}) {
         legend(g, n, Rectangle<float>((float)x + 7, f.getY() + 5, 140, 12), col::faint, Justification::left, 8.5f);

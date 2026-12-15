@@ -126,63 +126,89 @@ public:
                    "of the zero-lookahead stage.  Coral: extra reduction applied by the true-peak stage.");
     }
     void push(float inDb, float outDb, float gr, float tpGr, float ceiling) {
-        buf[(size_t)pos] = {inDb, outDb, gr, tpGr}; pos = (pos + 1) % N; ceil = ceiling; repaint();
+        buf[(size_t)pos] = {inDb, outDb, gr, tpGr}; pos = (pos + 1) % N; ceil = ceiling;
+        filled = std::min(filled + 1, N);
+        repaint();
     }
     void paint(juce::Graphics& g) override {
         using namespace juce;
         auto r = getLocalBounds().toFloat();
         drawWell(g, r, 7.f);
-        auto plot = r.reduced(3.f).withTrimmedRight(26.f).withTrimmedLeft(4.f);
+        auto inner = r.reduced(3.f);
+        auto plot = inner.withTrimmedRight(28.f).withTrimmedLeft(6.f).withTrimmedBottom(14.f).withTrimmedTop(6.f);
         float W = plot.getWidth(), H = plot.getHeight(), x0 = plot.getX(), y0 = plot.getY();
         auto yLevel = [&](float db) { return y0 + H * (1.f - jlimit(0.f, 1.f, (db - kLevelLo) / -kLevelLo)); };
         auto yGr = [&](float db) { return y0 + H * jlimit(0.f, 1.f, db / kGrRange); };
-
-        // grid + GR scale
-        g.setFont(mono(9.5f));
-        for (int d = 0; d <= 12; d += 3) {
-            float y = yGr((float)d);
-            g.setColour(Colours::white.withAlpha(d == 0 ? 0.0f : 0.045f)); g.drawHorizontalLine((int)y, x0, plot.getRight());
-            g.setColour(col::faint);
-            if (d > 0) g.drawText(String(d), Rectangle<float>(plot.getRight() + 3, y - 6, 22, 12), Justification::centredLeft);
-        }
-        g.setColour(col::gr.withAlpha(0.6f)); g.setFont(sans(8.f, true));
-        g.drawText("GR dB", Rectangle<float>(plot.getRight() + 1, y0 + 2, 26, 10), Justification::centredLeft);
         auto colX = [&](int i) { return x0 + W * (float)i / (N - 1); };
         auto at = [&](int i) -> const Col& { return buf[(size_t)((pos + i) % N)]; };
 
-        Path out, inl, gr, tp;
-        out.startNewSubPath(x0, y0 + H); gr.startNewSubPath(x0, y0); tp.startNewSubPath(x0, y0);
-        for (int i = 0; i < N; ++i) {
-            auto& c = at(i); float x = colX(i);
-            out.lineTo(x, yLevel(c.out));
-            if (i == 0) inl.startNewSubPath(x, yLevel(c.in)); else inl.lineTo(x, yLevel(c.in));
-            gr.lineTo(x, yGr(c.gr));
-            tp.lineTo(x, yGr(c.gr + c.tp));
+        // grid: GR scale on the right, time every 2 s along the bottom
+        g.setFont(mono(9.f));
+        for (int d = 3; d <= 12; d += 3) {
+            float y = yGr((float)d);
+            g.setColour(Colours::white.withAlpha(0.04f)); g.drawHorizontalLine((int)y, x0, plot.getRight());
+            g.setColour(col::dim.withAlpha(0.8f));
+            g.drawText(String(d), Rectangle<float>(plot.getRight() + 5, y - 6, 22, 12), Justification::centredLeft);
         }
-        out.lineTo(x0 + W, y0 + H); out.closeSubPath();
-        g.setGradientFill(ColourGradient(Colour(0xff59616a).withAlpha(0.55f), x0, y0, Colour(0xff2a2f34).withAlpha(0.35f), x0, y0 + H, false));
-        g.fillPath(out);
-        g.setColour(Colours::white.withAlpha(0.22f)); g.strokePath(inl, PathStrokeType(1.f));
+        g.setColour(col::gr.withAlpha(0.7f)); g.setFont(sans(8.5f, true).withExtraKerningFactor(0.08f));
+        g.drawText("GR", Rectangle<float>(plot.getRight() + 5, y0 - 1, 22, 10), Justification::centredLeft);
+        g.setFont(mono(8.5f));
+        for (int s = 2; s <= 6; s += 2) {   // N columns span 8 s
+            float x = x0 + W * (1.f - s / 8.f);
+            g.setColour(Colours::white.withAlpha(0.035f)); g.drawVerticalLine((int)x, y0, y0 + H);
+            g.setColour(col::faint.brighter(0.2f));
+            g.drawText("-" + String(s) + " s", Rectangle<float>(x - 20, y0 + H + 2, 40, 11), Justification::centred);
+        }
 
-        // ceiling reference
+        const int first = N - filled;   // oldest column that holds data
+        if (filled >= 2) {
+            Path out, inl, gr, tp, grLine;
+            out.startNewSubPath(colX(first), y0 + H);
+            gr.startNewSubPath(colX(first), y0);
+            for (int i = first; i < N; ++i) {
+                auto& c = at(i); float x = colX(i);
+                out.lineTo(x, yLevel(c.out));
+                if (i == first) { inl.startNewSubPath(x, yLevel(c.in)); grLine.startNewSubPath(x, yGr(c.gr)); }
+                else { inl.lineTo(x, yLevel(c.in)); grLine.lineTo(x, yGr(c.gr)); }
+                gr.lineTo(x, yGr(c.gr));
+                if (i == first) tp.startNewSubPath(x, yGr(c.gr + c.tp)); else tp.lineTo(x, yGr(c.gr + c.tp));
+            }
+            for (int i = N - 1; i >= first; --i) tp.lineTo(colX(i), yGr(at(i).gr));   // band between the two
+            tp.closeSubPath();
+            out.lineTo(colX(N - 1), y0 + H); out.closeSubPath();
+            gr.lineTo(colX(N - 1), y0); gr.closeSubPath();
+
+            // output level: quiet slate area with a lit top edge; input as a faint outline
+            g.setGradientFill(ColourGradient(Colour(0xff4a535c).withAlpha(0.42f), x0, y0, Colour(0xff252a2f).withAlpha(0.18f), x0, y0 + H, false));
+            g.fillPath(out);
+            g.setColour(Colours::white.withAlpha(0.14f)); g.strokePath(inl, PathStrokeType(0.8f));
+
+            // true-peak stage: the extra reduction as a soft band under the amber line
+            g.setColour(col::tp.withAlpha(0.38f)); g.fillPath(tp);
+            // stage-1 gain reduction from the top: soft fill, glowing line
+            g.setGradientFill(ColourGradient(col::gr.withAlpha(0.34f), x0, y0, col::gr.withAlpha(0.02f), x0, y0 + H * 0.6f, false));
+            g.fillPath(gr);
+            g.setColour(col::gr.withAlpha(0.18f)); g.strokePath(grLine, PathStrokeType(4.f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour(col::gr); g.strokePath(grLine, PathStrokeType(1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+
+        // ceiling reference with its label in a pill at the right end
         float yc = yLevel(ceil);
-        Path dash, line; float dl[] = {4.f, 3.f};
+        Path dash, line; float dl[] = {3.f, 3.f};
         line.startNewSubPath(x0, yc); line.lineTo(plot.getRight(), yc);
         PathStrokeType(1.f).createDashedStroke(dash, line, dl, 2);
-        g.setColour(col::accent.withAlpha(0.45f)); g.fillPath(dash);
-        g.setFont(sans(8.5f, true)); g.drawText("CEILING " + String(ceil, 1), Rectangle<float>(x0 + 6, yc + 3, 90, 10), Justification::left);
-
-        Path tpA = tp; tpA.lineTo(x0 + W, y0); tpA.closeSubPath();
-        g.setColour(col::tp.withAlpha(0.35f)); g.fillPath(tpA);
-        Path grA = gr; grA.lineTo(x0 + W, y0); grA.closeSubPath();
-        g.setGradientFill(ColourGradient(col::gr.withAlpha(0.55f), x0, y0, col::gr.withAlpha(0.18f), x0, y0 + H * 0.5f, false));
-        g.fillPath(grA);
-        g.setColour(col::gr); g.strokePath(gr, PathStrokeType(1.5f));
+        g.setColour(col::accent.withAlpha(0.5f)); g.fillPath(dash);
+        g.setFont(mono(9.f, true));
+        auto txt = "CEIL " + String(ceil, 1);
+        float tw = GlyphArrangement::getStringWidth(g.getCurrentFont(), txt) + 10;
+        auto pill = Rectangle<float>(plot.getRight() - tw - 4, yc + 3, tw, 13);
+        g.setColour(col::well.withAlpha(0.85f)); g.fillRoundedRectangle(pill, 6.5f);
+        g.setColour(col::accent.withAlpha(0.8f)); g.drawText(txt, pill, Justification::centred);
     }
 
 private:
     struct Col { float in = -100, out = -100, gr = 0, tp = 0; };
-    std::array<Col, N> buf{}; int pos = 0; float ceil = -0.6f;
+    std::array<Col, N> buf{}; int pos = 0, filled = 0; float ceil = -0.6f;
 };
 
 // ------------------------------------------------------------------------ segmented meter
@@ -220,15 +246,17 @@ public:
             else if (kind == Level && dbAt > mark - 3) c = col::gr;
             bool lit = t1 <= fv + 0.5f / nseg;
             bool peakSeg = fp > t0 && fp <= t1;
-            g.setColour(lit ? c : (peakSeg ? c.withAlpha(0.8f) : c.withAlpha(0.07f)));
-            g.fillRect(seg);
+            // lit segments brighten along the scale, so the bar reads as one gradient
+            float shade = 0.62f + 0.38f * (t0 + t1) * 0.5f;
+            g.setColour(lit ? c.withMultipliedBrightness(shade) : (peakSeg ? c.brighter(0.15f) : c.withAlpha(0.06f)));
+            g.fillRoundedRectangle(seg, 0.8f);
         }
         if (mark < hi && mark > lo) {   // ceiling marker
             float y = bar.getBottom() - frac(mark) * bar.getHeight();
             g.setColour(col::accent); g.fillRect(well.getX() - 4, y - 0.75f, well.getWidth() + 6, 1.5f);
         }
         // scale
-        g.setFont(mono(8.5f)); g.setColour(col::faint);
+        g.setFont(mono(8.5f)); g.setColour(col::dim.withAlpha(0.75f));
         for (float d : ticks) {
             float f = frac(d), y = kind == Level ? bar.getBottom() - f * bar.getHeight() : bar.getY() + f * bar.getHeight();
             g.drawText(String(std::abs((int)d)), Rectangle<float>(well.getX() - 18, y - 5, 15, 10), Justification::centredRight);
