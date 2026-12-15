@@ -20,7 +20,7 @@ This review answers "is the DSP code well structured, and how do we know?" Each 
 ## Bugs these checks found
 
 1. **One NaN or inf from upstream silenced the limiter for good.** All lookahead variants output NaN, and `softclip_os` output zeros, until the next reset. Every recursive state (release, smoother, filters) absorbed the NaN. Fix: `Limiter::process` and `Chain.process` treat non-finite input samples as silence. Finite input is untouched; parity is bit-identical.
-2. **Undefined behaviour in the 24-bit WAV reader**: a left shift of a negative value, which UBSan reports on every corpus read. Fixed with a multiply.
+2. **Undefined behaviour in the 24-bit WAV reader**: a left shift of a negative value, which UBSan reports on every corpus read. Fixed: the reader from #18 builds samples without shifting negative values.
 3. **`softclip_os` (non-default) exceeds the ceiling at sample peak** on loud noisy material: +0.70 to +0.94 dBFS against a -0.6 ceiling at every rate tested. The downsampling filter rings after the clip. Filed as #25; the default TP stage (`lookahead_hann`) holds.
 4. **C++20-only construct**: a lambda captured structured bindings (`Analysis.h`). It compiled with GCC and MSVC, but clang flags it in C++17 mode. Fixed.
 
