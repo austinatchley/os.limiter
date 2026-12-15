@@ -40,9 +40,11 @@ def sliding_max_var(v, W):
 
 
 @njit(cache=True)
-def lf_halfperiod(lf, mono, fs, mult, floor_ms, max_ms, presence):
+def lf_halfperiod(lf, mono, fs, mult, floor_ms, max_ms, presence, sign_start=False):
     """Zero-crossing half-period tracker on an LF-filtered sidechain.
-    Returns target window length in ms per sample (fallback floor_ms when LF is absent)."""
+    Returns target window length in ms per sample (fallback floor_ms when LF is absent).
+    sign_start: count the first half-period from the first non-zero sign, so it is measured
+    crossing to crossing instead of from stream start (issue #2; off keeps the original sound)."""
     n = lf.shape[0]
     a_r = np.exp(-1.0 / (0.050 * fs))
     out = np.empty(n)
@@ -62,6 +64,8 @@ def lf_halfperiod(lf, mono, fs, mult, floor_ms, max_ms, presence):
             hp = since * 1000.0 / fs
             if 2.5 < hp < 40.0:
                 half = 0.7 * half + 0.3 * hp
+            since = 0
+        elif sign_start and last == 0.0 and sg != 0.0:
             since = 0
         last = sg
         t = mult * half if lf_ms > presence * bb_ms else floor_ms

@@ -269,7 +269,7 @@ struct NoteWindow : FixedWindow {
 
 struct LFTrackedWindow {
     Butter4LP lp; SlidingExtreme<true> sm[2];
-    double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5;
+    double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5; bool signStart = false;
     double aR = 0, aG = 0, lfMs = 1e-12, bbMs = 1e-12, last = 0, half = 10, w = 0; int64_t since = 0; bool first = true;
     static constexpr double kMaxMs = 50.0; int cap = 2;
     void prepare(double fs_, int, double ch, const SlotConfig& c) {
@@ -281,6 +281,7 @@ struct LFTrackedWindow {
         fs = fs_;
         mult = c.get("mult", 1.15); floorMs = c.get("floor_ms", 5.0); maxMs = c.get("max_ms", 20.0);
         minMs = c.get("min_ms", 0.5); presence = c.get("presence", 0.05);
+        signStart = c.get("sign_start", 0.0) != 0.0;   // issue #2: first half-period from the first sign
         amount = c.get("amount", macro(0.0, 1.0, false, ch));
         lp.design(c.get("lp_hz", 150.0), fs);
         maxMs = std::min(maxMs, kMaxMs); minMs = std::min(minMs, kMaxMs);
@@ -302,6 +303,8 @@ struct LFTrackedWindow {
             if (sg != last && last != 0.0) {
                 double hp = static_cast<double>(since) * 1000.0 / fs;
                 if (hp > 2.5 && hp < 40.0) half = 0.7 * half + 0.3 * hp;
+                since = 0;
+            } else if (signStart && last == 0.0 && sg != 0.0) {
                 since = 0;
             }
             last = sg;
