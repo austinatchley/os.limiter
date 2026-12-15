@@ -2,7 +2,7 @@
   "_doc": "As recommended but with dual (fast/sustain) release - evaluate on long real program material.",
   "character": 0.5,
   "detector": {
-    "type": "peak"
+    "type": "bass_aware"
   },
   "linker": {
     "type": "correlation"

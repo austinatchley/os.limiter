@@ -41,6 +41,33 @@ struct PeakDetector {
     }
 };
 
+// Sample peak with a bass-dependent threshold. On normal material the threshold sits raise_db higher,
+// so the short TP stage takes the last dB; when content below lp_hz dominates (power share lo..hi) it
+// returns to the chain threshold, because the TP stage would distort a sustained sub.
+// Mirrors oslimiter/components.py BassAwareDetector.
+struct BassAwareDetector {
+    Butter4LP lp; double raise = 1.3, lo = .7, hi = .9, aAvg = 0, aG = 0, lfP = 0, bbP = 0, bass = 0;
+    void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
+    void configure(double fs, double, const SlotConfig& c) {   // RT-safe: coefficients only
+        raise = c.get("raise_db", 1.3); lo = c.get("lo", 0.7); hi = c.get("hi", 0.9);
+        lp.design(c.get("lp_hz", 150.0), fs);
+        aAvg = msCoef(c.get("avg_ms", 50.0), fs); aG = msCoef(c.get("glide_ms", 20.0), fs);
+    }
+    void reset() { lp.reset(); lfP = bbP = bass = 0; }
+    int latency() const { return 0; }
+    void process(Block& b) {
+        for (int i = 0; i < b.n; ++i) {
+            const double mono = 0.5 * (b.x[0][i] + b.x[1][i]), v = lp.process(mono);
+            lfP = (1 - aAvg) * v * v + aAvg * lfP;
+            bbP = (1 - aAvg) * mono * mono + aAvg * bbP;
+            const double share = lfP / (bbP + 1e-12);
+            bass = (1 - aG) * std::clamp((share - lo) / std::max(hi - lo, 1e-6), 0.0, 1.0) + aG * bass;
+            const double thr = b.thrDb + raise * (1 - bass);
+            for (int ch = 0; ch < 2; ++ch) b.det[ch][i] = dbOver(std::abs(b.x[ch][i]), thr);
+        }
+    }
+};
+
 struct SlopePredictDetector {
     double dec = 0, sl = 0, m = 0, cap = 1;
     double env[2]{}, prevDb[2]{}, dsm[2]{}; bool first = true;
@@ -294,7 +321,7 @@ struct LFTrackedWindow {
 struct OnePoleRelease {
     double a = 0, e[2]{};
     void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
-    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c; a = msCoef(c.get("release_ms", macro(20, 200, true, ch)), fs); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c; a = msCoef(c.get("release_ms", macro(11, 110, true, ch)), fs); }
     void reset() { e[0] = e[1] = 0; }
     int latency() const { return 0; }
     void process(Block& b) {

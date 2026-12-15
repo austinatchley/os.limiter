@@ -9,7 +9,7 @@
 
 namespace osl {
 
-using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector>;
+using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector, BassAwareDetector>;
 using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
 using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow, NoteWindow>;
 using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
@@ -63,7 +63,8 @@ public:
         double ch = std::clamp(cfg.character, 0.0, 1.0);
         det_ = makeVariant<DetectorV>(cfg.detector.type, {{"peak", [] { return DetectorV{PeakDetector{}}; }},
                                                           {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }},
-                                                          {"true_peak", [] { return DetectorV{TruePeakDetector{}}; }}});
+                                                          {"true_peak", [] { return DetectorV{TruePeakDetector{}}; }},
+                                                          {"bass_aware", [] { return DetectorV{BassAwareDetector{}}; }}});
         lnk_ = makeVariant<LinkerV>(cfg.linker.type, {{"correlation", [] { return LinkerV{CorrelationLink{}}; }},
                                                       {"dual_mono", [] { return LinkerV{DualMonoLink{}}; }},
                                                       {"fixed", [] { return LinkerV{FixedLink{}}; }},

@@ -230,11 +230,12 @@ def main():
     cols = ["score", "drive", "lufs_out", "punch", "gmod_lf", "gmod_hf", "sub_h3", "sub_imd", "smpte_imd",
             "image_wander", "tp_worst", "tp16_worst", "tp_active", "latency", "rt"]
     cols = [c for c in cols if c in agg]
-    print(agg[cols].round(2).to_string())
+    # + 0.0 turns -0.0 into 0, as osl_bench prints it
+    print(agg[cols].round(2).add(0.0).to_string())
     with open(os.path.join(a.out, f"leaderboard_{a.mode}.md"), "w") as f:
-        f.write(agg[cols].round(2).to_markdown())
+        f.write(agg[cols].round(2).add(0.0).to_markdown())
         f.write("\n\nPareto front (lufs_out, punch, sub_h3, gmod_lf):\n\n")
-        f.write(pareto(agg)[cols].round(2).to_markdown())
+        f.write(pareto(agg)[cols].round(2).add(0.0).to_markdown())
     print("\nPareto:", list(pareto(agg).index))
     if a.render:
         from .analysis import lufs_i

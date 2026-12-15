@@ -25,6 +25,7 @@ COMBOS = [
     ["window.type=none"], ["window.type=fixed"], ["window.type=note"],
     ["linker.type=dual_mono"], ["linker.type=fixed"], ["linker.type=mid_weighted"],
     ["detector.type=slope_predict"], ["tp.type=none"], ["tp.type=hard_clip"],
+    ["detector.type=bass_aware"], ["detector.type=bass_aware", "release.type=one_pole", "character=0.2"],
     ["detector.type=true_peak"], ["detector.type=true_peak", "detector.align=false"],
     ["detector.type=true_peak", "detector.os=8", "character=0.2"],
     ["tp.type=softclip_os"], ["tp.type=softclip_os", "tp.os=2", "tp.knee_db=1.0"],

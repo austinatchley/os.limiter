@@ -9,7 +9,8 @@
     "type": "none"
   },
   "release": {
-    "type": "one_pole"
+    "type": "one_pole",
+    "release_ms": 63.2456
   },
   "smoother": {
     "type": "cascade",

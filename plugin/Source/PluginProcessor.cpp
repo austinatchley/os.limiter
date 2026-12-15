@@ -61,7 +61,7 @@ bool OsLimiterProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
 osl::Config OsLimiterProcessor::buildConfig() const {
     osl::Config c;
     auto choice = [&](const juce::String& id) { return static_cast<int>(apvts.getRawParameterValue(id)->load()); };
-    c.detector = {"peak", {}};
+    c.detector = {"bass_aware", {}};
     c.linker = {"correlation", {{"min", 0.5}, {"max", 1.0}}};   // keys primed -> live link changes are RT-safe
     int sm = choice(ids::smoother);
     c.smoother = {kSmootherIds[sm], {}};

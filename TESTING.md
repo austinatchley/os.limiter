@@ -30,12 +30,12 @@ python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' -
 pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limiter.vst3"
 ```
 
-### A1. L1: Property / invariant tests (`tests/test_properties.py`, 57 cases)
+### A1. L1: Property / invariant tests (`tests/test_properties.py`, 71 cases)
 
 | Invariant | How it's tested | Why it matters |
 |---|---|---|
 | **Ceiling ≤ −0.6 dBTP** on the 4× BS.1770-style meter **and** a 16× continuous-time reference | Pathological edge-case signals: DC, impulses, full-scale square, Nyquist tone, hot noise, hard-pan, antiphase | Delivery compliance. 4× meters can under-read by ~0.6 dB near Nyquist; the 16× reference catches that. |
-| Ceiling holds for **every** stage-1 detector × smoother × release combination (36) | 6 dB over threshold on a mix and a kick | The TP stage must protect any future component. |
+| Ceiling holds for **every** stage-1 detector × smoother × release combination (48) | 6 dB over threshold on a mix and a kick | The TP stage must protect any future component. |
 | Ceiling at 44.1, 88.2, 96 and 192 kHz | Noisy LF test signal | The TP FIR is designed for 48k; the HF guard covers the scaled passband. |
 | Below threshold ⇒ bit-transparent | Low-level noise | No hidden colouration. |
 | Character is monotone on sub distortion | 41 Hz H3 at 0, 25, 50, 75 and 100 % | The macro must mean what it says. |
@@ -130,7 +130,7 @@ An agent (or a scheduled job) can iterate safely like this:
   - anchor (`classic`);
   - 2–4 candidates (e.g. recommended, recommended_dual, punchy, sub_safe);
   - Pro-L 2.
-- **Criteria (0–100):** Overall; Punch/transients; Low-end integrity; Stereo image; Distortion.
+- **Criteria (0–100):** Overall; Punch/transients; Low-end integrity; Stereo image; Cleanliness (100 = no distortion).
 - **Clips:**
   - Round A, isolated: kick, bass/808, vocal, cymbals, piano, wide pad.
   - Round B, mixes: 8–12 real mixes.

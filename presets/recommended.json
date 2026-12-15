@@ -1,8 +1,8 @@
 {
-  "_doc": "Benchmark winner: balanced. Peak detector, correlation link, wavelength-tracked window, one-pole release, 3-pole critically damped smoother, strict TP.",
+  "_doc": "Plugin default: bass-aware threshold, correlation link, wavelength-tracked window, one-pole release (35 ms at Character 50), 3-pole critically damped smoother, strict TP.",
   "character": 0.5,
   "detector": {
-    "type": "peak"
+    "type": "bass_aware"
   },
   "linker": {
     "type": "correlation"
