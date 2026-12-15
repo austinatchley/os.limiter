@@ -123,6 +123,8 @@ WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 a
 |---|---|
 | Input | −12…+24 dB, 20 ms glide |
 | Ceiling | −3…0 dBTP (default −0.6). The stage-1 threshold sits 1 dB above it, so the TP stage takes the last dB, and drops to 0.3 dB below it when content under 150 Hz dominates, which keeps sustained sub clean |
+| Output | −24…0 dB after the limiter, 20 ms glide. Level only: the limiting does not change, and it cannot raise peaks over the ceiling |
+| Gain Match | Turns the output down by the Input boost (Input +8 → −8 dB, on top of Output), to hear the limiting without the added loudness. It does nothing when Input is at or below 0. Switch it off for the final master |
 | Character | 0–100 %. Moves the hold window from 0.5 ms to the wavelength-tracked value (5–20 ms), release 11→110 ms (35 ms at 50 %), smoother τ 0.15→1.2 ms |
 | Stereo Link | Auto (correlation, 50–100 %), Dual Mono, Full |
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
@@ -131,9 +133,9 @@ Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
 
 ## Presets and A/B
 
-- **Presets**: eight factory presets: Default, Transparent, Punchy, Sub-Safe, Streaming -1 dBTP, Wide Image, Locked Image and Vintage Smooth. They are also exposed to hosts as programs. Presets never touch Input gain, so browsing them never jumps the level. Use **SAVE** to name a user preset inline. User presets are `.oslpreset` XML files in the user app-data folder (`~/Library/Application Support/os.10/os.limiter/Presets` on macOS); the menu can reveal it. A `*` marks edited settings.
-- **A/B**: two complete snapshots, Input gain included. Click the other letter to switch; `A → B` copies the active side over. Both slots and the preset name are saved with the session. Older sessions load unchanged.
-- `osl_plugin_selftest` checks presets, A/B and state round-trips on the real processor.
+- **Presets**: eight factory presets: Default, Transparent, Punchy, Sub-Safe, Streaming -1 dBTP, Wide Image, Locked Image and Vintage Smooth. They are also exposed to hosts as programs. Presets never touch Input, Output or Gain Match, so browsing them never jumps the level. Use **SAVE** to name a user preset inline. User presets are `.oslpreset` XML files in the user app-data folder (`~/Library/Application Support/os.10/os.limiter/Presets` on macOS); the menu can reveal it. A `*` marks edited settings.
+- **A/B**: two complete snapshots, Input, Output and Gain Match included. Click the other letter to switch; `A → B` copies the active side over. Both slots and the preset name are saved with the session. Older sessions load unchanged.
+- `osl_plugin_selftest` checks presets, A/B, state round-trips and the Output stage on the real processor.
 
 ## Shootout against other limiters (Pro-L 2, ...)
 
@@ -169,10 +171,10 @@ plugin/build/osl_shootout_artefacts/Release/osl_shootout shootouts/mastering_sho
 
 Every number on the panel is measured, not estimated:
 
-- **LCD**: BS.1770-4 momentary, short-term and gated integrated loudness of the output. The C++ meter matches the Python reference within 0.05 LU. It also shows true-peak max (4x, same interpolator as the TP stage; turns red if it ever exceeds the ceiling) and held gain reduction. The telemetry strip shows the engine's live internal state: the current hold window (ms), the stereo link amount the correlation linker is applying, L/R correlation, and the TP stage's activity. Click the LCD to cycle the main readout; double-click to reset integrated and TP max.
+- **LCD**: BS.1770-4 momentary, short-term and gated integrated loudness of the output. The C++ meter matches the Python reference within 0.05 LU. It also shows true-peak max (4x, same interpolator as the TP stage; read after Output and Gain Match; turns red if the limiter itself ever exceeds the ceiling) and held gain reduction. The telemetry strip shows the engine's live internal state: the current hold window (ms), the stereo link amount the correlation linker is applying, L/R correlation, and the TP stage's activity. Click the LCD to cycle the main readout; double-click to reset integrated and TP max.
 - **History**: 8 s of output level (input as an outline), stage-1 GR from the top in amber, and the TP stage's extra reduction stacked in coral. Ideally the coral is rare.
 - **Gain response**: the Character panel runs a private copy of the current engine on a 55 Hz burst whenever Character or an engine switch changes, and plots its gain. Low Character shows gain ripple inside each bass cycle; high Character shows one smooth movement. This is the sub-bass window, made visible.
-- **Meters**: input peak (post gain), stage-1 GR, TP-stage GR, output true peak with a ceiling tick. The audio thread folds peaks into atomics and the UI takes and resets them, so no transient is missed between frames.
+- **Meters**: input peak (post gain), stage-1 GR, TP-stage GR, output true peak with a ceiling tick, which moves down with Output and Gain Match. The audio thread folds peaks into atomics and the UI takes and resets them, so no transient is missed between frames.
 - The editor scales freely (75–200 %, fixed aspect) and is entirely vector-drawn. Every control has a tooltip explaining what it does to the signal.
 
 Re-render the screenshot from any audio file (on Linux, run under Xvfb):

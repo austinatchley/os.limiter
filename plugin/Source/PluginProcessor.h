@@ -6,6 +6,7 @@
 
 #include "osl/Limiter.h"
 #include "osl/Meters.h"
+#include "OutputStage.h"
 #include "Presets.h"
 
 // Engine swap: structural changes (component types) build a fresh, fully prepared osl::Limiter on
@@ -53,6 +54,8 @@ public:
         float floor_;
     };
     PeakAtom grDb{0.f}, tpGrDb{0.f}, inDb{-100.f}, outTpDb{-100.f};
+    PeakAtom limTpDb{-100.f};                      // true peak before Output / Gain Match: what the ceiling applies to
+    std::atomic<float> outGainDb{0};               // Output and Gain Match combined, as applied now
     std::atomic<float> lufsM{-100}, lufsS{-100}, lufsI{-100}, corr{1}, linkLambda{0}, windowMs{0};
     std::atomic<bool> resetLoudness{false};
     double sampleRate() const { return fs_; }
@@ -71,6 +74,7 @@ private:
     std::atomic<osl::Limiter*> retired_{nullptr};  // audio -> message
     double fs_ = 48000; int maxBlock_ = 512;
     std::atomic<bool> liveDirty_{true};
+    OutputStage out_;
     osl::LoudnessMeter loud_; osl::TruePeakMeter tpMeter_;
     float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000; int lastLink_ = -1;
 

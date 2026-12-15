@@ -55,6 +55,21 @@ def test_plugin_matches_engine(plug, eng):
     assert nd < -120, f"plugin/engine null only {nd:.1f} dB"
 
 
+@pytest.mark.skipif(not (HOST and VST3), reason="plugin/host not built")
+@pytest.mark.parametrize("extra,db", [(["Output=-12"], -12), (["Gain_Match=@1"], -9), (["Output=-6", "Gain_Match=@1"], -15)],
+                         ids=lambda c: ",".join(c) if isinstance(c, list) else None)
+def test_output_and_gain_match_only_change_level(extra, db):
+    x = C.normalise(C.synth_items(dur=3), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
+    with tempfile.TemporaryDirectory() as d:
+        sf.write(f"{d}/in.wav", x, C.FS, subtype="FLOAT")
+        for name, args in (("ref", []), ("out", extra)):
+            subprocess.run([HOST, VST3, f"{d}/in.wav", f"{d}/{name}.wav", "Input=9", *args], check=True, capture_output=True)
+        ref, _ = sf.read(f"{d}/ref.wav")
+        out, _ = sf.read(f"{d}/out.wav")
+    assert np.max(np.abs(ref)) > 0.8
+    assert np.max(np.abs(out - ref * 10 ** (db / 20))) < 1e-6
+
+
 SELFTEST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_plugin_selftest_artefacts/*/osl_plugin_selftest")) or [None])[0]
 
 

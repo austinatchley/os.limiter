@@ -12,7 +12,14 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
                      "Sets how long the gain is held around low-frequency peaks.\n"
                      "Left: short hold, fast recovery, more punch.\n"
                      "Right: the hold tracks the bass wavelength (5-20 ms) so subs are not modulated within a cycle.");
-    for (auto* k : {&gain, &ceiling, &character}) addAndMakeVisible(k);
+    output.attach(st, "output_gain", 0.0, "Level after the limiter. Changes loudness only: the limiting stays the same.");
+    output.slider.getProperties().set("bipolarFrom", 0.0);   // arc shows the cut: empty at 0 dB
+    for (auto* k : {&gain, &ceiling, &output, &character}) addAndMakeVisible(k);
+    match.setClickingTogglesState(true);
+    match.setTooltip("Turns the output down by as much as Input is turned up, so you hear what the limiting does "
+                     "without the added loudness. Adds to Output. Switch it off for the final master.");
+    matchAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(st, "gain_match", match);
+    addAndMakeVisible(match);
 
     link = std::make_unique<KeySelector>(*st.getParameter("link"), juce::StringArray{"AUTO", "DUAL", "FULL"},
         juce::StringArray{"Correlation-weighted link: the more correlated L and R are, the more the gain is shared "
@@ -31,7 +38,8 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     mGr.setTooltip("Gain reduction of the zero-lookahead stage (peak of both channels).");
     mTp.setTooltip("Extra gain reduction from the true-peak stage. Ideally near zero: it only catches "
                    "inter-sample overs the first stage cannot see.");
-    mOut.setTooltip("Output true peak (4x oversampled). The mint tick marks the ceiling.");
+    mOut.setTooltip("Output true peak (4x oversampled). The mint tick marks the ceiling, moved down by Output and Gain Match.\n"
+                    "Red: the limiter itself went over its ceiling.");
 
     auto dev = [&](juce::ComboBox& c, const char* id, const char* tip) {
         if (auto* prm = dynamic_cast<juce::AudioParameterChoice*>(st.getParameter(id))) c.addItemList(prm->choices, 1);
@@ -53,8 +61,8 @@ void OsLimiterEditor::Body::resized() {
     const int top = 60, bot = 440;
     presetBar.setBounds(330, 16, 330, 26);
     abBar.setBounds(kW - 18 - 150, 16, 150, 26);
-    secGain = {18, top, 172, bot - top};
-    secLoud = {206, top, 424, bot - top};
+    secGain = {18, top, 200, bot - top};
+    secLoud = {234, top, 396, bot - top};
     secChar = {646, top, 160, 290};
     secLink = {646, top + 302, 160, bot - top - 302};
     secMeter = {822, top, 140, bot - top};
@@ -62,9 +70,12 @@ void OsLimiterEditor::Body::resized() {
 
     auto inner = [](juce::Rectangle<int> r) { return r.reduced(10).withTrimmedTop(18); };
     auto g = inner(secGain);
-    gain.setBounds(g.removeFromTop(186));
+    gain.setBounds(g.removeFromTop(174).reduced(10, 0));
     g.removeFromTop(8);
-    ceiling.setBounds(g.removeFromTop(140).reduced(14, 0));
+    auto pair = g.removeFromTop(118);
+    ceiling.setBounds(pair.removeFromLeft(pair.getWidth() / 2));
+    output.setBounds(pair);
+    match.setBounds(g.removeFromBottom(28).withSizeKeepingCentre(150, 28));
 
     auto l = inner(secLoud);
     lcd.setBounds(l.removeFromTop(142));
@@ -214,29 +225,37 @@ void OsLimiterEditor::timerCallback() {
     auto peakHold = [](float& pk, int& hold, float v, float fall) {
         if (v >= pk) { pk = v; hold = holdFrames; } else if (hold > 0) --hold; else pk -= fall;
     };
-    float in = proc.inDb.take(), out = proc.outTpDb.take(), gr = proc.grDb.take(), tp = proc.tpGrDb.take();
+    float in = proc.inDb.take(), out = proc.outTpDb.take(), gr = proc.grDb.take(), tp = proc.tpGrDb.take(), lim = proc.limTpDb.take();
     ballistic(inD, in, fallLevel); ballistic(outD, out, fallLevel);
     ballistic(grD, gr, fallGr); ballistic(tpD, tp, fallGr);
     peakHold(inPk, inHold, inD, fallLevel); peakHold(outPk, outHold, outD, fallLevel);
     peakHold(grPk, grHold, grD, fallGr); peakHold(tpPk, tpHold, tpD, fallGr);
-    if (proc.resetLoudness.load()) outTpMax = -100;
-    outTpMax = std::max(outTpMax, out);
+    peakHold(limPk, limHold, lim, fallLevel);
+    if (proc.resetLoudness.load()) outTpMax = limTpMax = -100;
+    outTpMax = std::max(outTpMax, out); limTpMax = std::max(limTpMax, lim);
 
-    float ceil = proc.apvts.getRawParameterValue("ceiling")->load();
+    // The ceiling is checked on the limiter's own output; the panels draw it where it lands after
+    // Output and Gain Match.
+    const float limCeil = proc.apvts.getRawParameterValue("ceiling")->load(), trim = proc.outGainDb.load();
+    const float ceil = limCeil + trim;
+    const bool over = limPk > limCeil + 0.05f;
+    const bool matching = proc.apvts.getRawParameterValue("gain_match")->load() > 0.5f;
+    const float matchDb = std::max(0.f, proc.apvts.getRawParameterValue("input_gain")->load());
+    body.match.setButtonText(matching && matchDb > 0.05f ? "MATCH  -" + juce::String(matchDb, 1) + " dB" : juce::String("GAIN MATCH"));
     corrS += 0.15f * (proc.corr.load() - corrS);
     lamS += 0.25f * (proc.linkLambda.load() - lamS);
 
     Readings r;
     r.lufsM = proc.lufsM.load(); r.lufsS = proc.lufsS.load(); r.lufsI = proc.lufsI.load();
     r.grNow = grD; r.grPeak = grPk; r.tpGrNow = tpD; r.outTpNow = outD; r.outTpMax = outTpMax; r.inNow = inD;
-    r.ceiling = ceil; r.windowMs = proc.windowMs.load(); r.lambda = lamS; r.corr = corrS;
+    r.overCeiling = limTpMax > limCeil + 0.05f; r.windowMs = proc.windowMs.load(); r.lambda = lamS; r.corr = corrS;
     body.lcd.set(r);
     body.presetBar.refresh();
     body.abBar.refresh();
-    body.history.push(inD, outD, grD, tpD, ceil);
+    body.history.push(inD, outD, grD, tpD, ceil, trim < -0.05f);
     body.mIn.set(inD, inPk);
     body.mGr.set(grD, grPk);
     body.mTp.set(tpD, tpPk);
-    body.mOut.set(outD, outPk, ceil);
+    body.mOut.set(outD, outPk, ceil, over);
     if (const int lat = proc.getLatencySamples(); lat != shownLatency) { shownLatency = lat; body.repaint(); }   // footer chip
 }
