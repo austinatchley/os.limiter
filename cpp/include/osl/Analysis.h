@@ -92,10 +92,10 @@ inline double lufsI(const Stereo& x, double fs) {
     double s = 0; int64_t cnt = 0;
     for (int64_t b = 0; b < nb; ++b) if (lk[(size_t)b] > -70) { s += zs[(size_t)b]; ++cnt; }
     if (!cnt) return negInf;
-    const double rel = -0.691 + 10 * std::log10(s / cnt) - 10;
+    const double rel = -0.691 + 10 * std::log10(s / static_cast<double>(cnt)) - 10;
     s = 0; cnt = 0;
     for (int64_t b = 0; b < nb; ++b) if (lk[(size_t)b] > -70 && lk[(size_t)b] > rel) { s += zs[(size_t)b]; ++cnt; }
-    return -0.691 + 10 * std::log10(s / cnt);
+    return -0.691 + 10 * std::log10(s / static_cast<double>(cnt));
 }
 
 // scipy.signal.welch(g, fs, nperseg=8192): periodic Hann, 50 % overlap, constant detrend,
@@ -134,7 +134,8 @@ inline std::map<std::string, double> gainModulation(const std::vector<double>& g
     bool allZero = true;
     for (size_t i = 0; i < g.size(); ++i) { g[i] = grTotalDb[i] - mean; allZero &= std::abs(g[i]) <= 1e-8; }
     if (allZero) return {{"gmod_lf", -200.0}, {"gmod_hf", -200.0}};
-    auto [f, P] = welch(g, fs);
+    const auto wp = welch(g, fs);
+    const auto& f = wp.first; const auto& P = wp.second;   // not a structured binding: lambdas may not capture those in C++17
     const double df = f.size() > 1 ? f[1] - f[0] : 0.0;
     auto band = [&](double a, double b) {
         double s = 0;

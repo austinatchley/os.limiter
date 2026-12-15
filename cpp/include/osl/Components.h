@@ -245,7 +245,7 @@ struct FixedWindow {
     void configure(double fs, double ch, const SlotConfig& c) {
         double ms = c.get("ms", macro(0.5, 15.0, true, ch));
         W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
-        wMs = W * 1000.0 / fs;
+        wMs = static_cast<double>(W) * 1000.0 / fs;
     }
     void reset() { for (auto& s : sm) s.reset(); }
     int latency() const { return 0; }
@@ -263,7 +263,7 @@ struct NoteWindow : FixedWindow {
     void configure(double fs, double ch, const SlotConfig& c) {
         double ms = 1000.0 * c.get("fraction", 0.25) / c.get("note_hz", 30.87) * c.get("amount", macro(0.06, 1.0, false, ch));
         W = std::clamp<int64_t>(static_cast<int64_t>(ms * 1e-3 * fs), 1, cap - 2);
-        wMs = W * 1000.0 / fs;
+        wMs = static_cast<double>(W) * 1000.0 / fs;
     }
 };
 
@@ -300,7 +300,7 @@ struct LFTrackedWindow {
             ++since;
             double sg = v > 0 ? 1.0 : (v < 0 ? -1.0 : last);
             if (sg != last && last != 0.0) {
-                double hp = since * 1000.0 / fs;
+                double hp = static_cast<double>(since) * 1000.0 / fs;
                 if (hp > 2.5 && hp < 40.0) half = 0.7 * half + 0.3 * hp;
                 since = 0;
             }

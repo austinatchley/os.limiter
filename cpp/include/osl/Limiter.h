@@ -127,7 +127,10 @@ public:
                 inGain_ = inGainTarget_ + (inGain_ - inGainTarget_) * gainSmooth_;
                 if (std::abs(inGain_ - inGainTarget_) < 1e-9) inGain_ = inGainTarget_;
             }
-            b.x[0][i] = L[i] * inGain_; b.x[1][i] = R[i] * inGain_;
+            // A NaN or inf from upstream would poison every recursive state for good (silence or
+            // NaN until the next reset). Treat it as silence instead; finite input is untouched.
+            const float l = std::isfinite(L[i]) ? L[i] : 0.0f, r = std::isfinite(R[i]) ? R[i] : 0.0f;
+            b.x[0][i] = static_cast<double>(l) * inGain_; b.x[1][i] = static_cast<double>(r) * inGain_;
         }
         std::visit([&](auto& c) { c.process(b); }, det_);
         std::visit([&](auto& c) { c.process(b); }, lnk_);

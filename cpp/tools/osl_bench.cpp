@@ -321,7 +321,9 @@ int main(int argc, char** argv) {
         if (!only.empty()) {
             std::vector<std::string> keys; std::stringstream ss(only); std::string t; while (std::getline(ss, t, ',')) keys.push_back(t);
             items.erase(std::remove_if(items.begin(), items.end(), [&](const Item& it) {
-                for (auto& k : keys) if (it.name.find(k) != std::string::npos) return false; return true; }), items.end());
+                for (auto& k : keys)
+                    if (it.name.find(k) != std::string::npos) return false;
+                return true; }), items.end());
         }
         normalise(items, -0.6, over);
         std::printf("%zu combos x %zu signals\n", cfgs.size(), items.size());
