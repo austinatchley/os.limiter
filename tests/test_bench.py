@@ -23,29 +23,12 @@ REL_TOL = 1e-9
 
 
 def _md_without_rt(path):
-    """Leaderboard markdown with the timing column (rt) dropped. Rows with equal scores are put
-    in name order: pandas orders exact ties with numpy's unstable sort, so their order is not part
-    of the result (the scores themselves are compared)."""
-    lines = open(path).read().splitlines()
-    out, group = [], []
-
-    def flush():
-        out.extend(sorted(group))
-        group.clear()
-
-    for ln in lines:
+    """Leaderboard markdown with the timing column (rt) dropped. Exact ties are in name order in
+    both benches (stable sort), so the order is compared as is."""
+    out = []
+    for ln in open(path).read().splitlines():
         cells = ln.split("|")
-        if ln.startswith("|"):
-            ln = "|".join(cells[:-2] + cells[-1:])
-        data = ln.startswith("|") and not ln.startswith("|:") and cells[1].strip() != "combo"
-        if data and group and group[-1].split("|")[2] != cells[2]:
-            flush()
-        if data:
-            group.append(ln)
-        else:
-            flush()
-            out.append(ln)
-    flush()
+        out.append("|".join(cells[:-2] + cells[-1:]) if ln.startswith("|") else ln)
     return out
 
 

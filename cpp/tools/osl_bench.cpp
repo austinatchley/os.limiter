@@ -27,7 +27,9 @@ struct Row { std::map<std::string, double> m; std::vector<std::string> order; st
 
 static Render isoProcess(Config cfg, const Stereo& x, double target, double& driveOut) {
     double g = cfg.inputGainDb; std::vector<std::pair<double, double>> hist; Render r;
+    double rendered = g;
     for (int it = 0; it < 4; ++it) {
+        rendered = g;
         cfg.inputGainDb = g;
         r = render(cfg, x, kFs);
         double err = target - analysis::lufsI(r.out, kFs);
@@ -39,7 +41,7 @@ static Render isoProcess(Config cfg, const Stereo& x, double target, double& dri
         } else g = g + err * 1.2;
         g = std::clamp(g, -6.0, 12.0);
     }
-    driveOut = g;   // as Python: the last *updated* gain, even if the loop ran out before rendering it
+    driveOut = rendered;   // the gain `r` was rendered with, even if not converged (as Python)
     return r;
 }
 
