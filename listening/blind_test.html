@@ -36,6 +36,7 @@
   <select id="set" hidden></select>
   <label id="pick" hidden>Renders folder <input type="file" id="folder" webkitdirectory directory multiple></label>
   <select id="mode"><option value="quick">Quick: pick favourites</option><option value="rate">Rate (MUSHRA-style)</option><option value="abx">ABX</option></select>
+  <label title="Off: hear each version at its own level, as it would play"><input type="checkbox" id="match" checked> Match loudness</label>
   <span id="status" class="muted"></span>
 </header>
 <main>
@@ -44,7 +45,8 @@
   <details class="panel muted" id="help">
     <summary>How it works</summary> Each sub-folder is a variant (a preset, Pro-L 2, the loudness-matched
     <i>_reference</i>...). Files with the same name across folders are one trial. Variants are shuffled
-    behind letters and loudness-matched (integrated LUFS) so you judge sound, not level.
+    behind letters and loudness-matched (integrated LUFS) so you judge sound, not level
+    (untick <i>Match loudness</i> to hear each at its own level).
     In Quick mode, pick one favourite per trial and reject any that sound wrong.
     All variants play in sync; switching is instant and keeps position.
     Keys: <span class="kbd">1-9</span> switch, <span class="kbd">space</span> play/stop,
@@ -200,7 +202,7 @@ async function loadTrial() {
     const r = b.map(lufs), ref = Math.min(...r);
     if (mine !== loads) return;               // another trial or set was opened meanwhile
     trials.forEach(o => { if (o !== t) delete o.buffers; });   // decoded audio is large: keep one trial
-    t.buffers = b; t.match = r.map(x => 10 ** ((ref - x) / 20));
+    t.buffers = b; t.lufs = r; t.match = r.map(x => 10 ** ((ref - x) / 20));
   }
   t.abx ||= { a: 0, b: 1, x: Math.random() < 0.5 ? 0 : 1, guesses: [] };
   current = 0; $("#status").textContent = ""; render();
@@ -225,7 +227,7 @@ function select(k) {
   current = k;
   if (playing) {
     const t = trials[ti], idx = slotToIndex(k), now = ctx.currentTime;
-    playing.forEach(p => { p.g.gain.cancelScheduledValues(now); p.g.gain.setTargetAtTime(p.i === idx ? 0.5 * t.match[p.i] : 0, now, 0.004); });
+    playing.forEach(p => { p.g.gain.cancelScheduledValues(now); p.g.gain.setTargetAtTime(p.i === idx ? 0.5 * ($("#match").checked ? t.match[p.i] : 1) : 0, now, 0.004); });
   }
   document.querySelectorAll("[data-slot]").forEach(b => b.classList.toggle("sel", +b.dataset.slot === k));
 }
@@ -246,7 +248,7 @@ function render() {
     h += `<div class="slot"><button class="big" data-slot="${k}">${L}</button>`;
     if (quick) h += `<button class="fav ${p?.fav === v ? "sel" : ""}" data-fav="${v}">Favourite</button>
       <button class="rej ${p?.rej.includes(v) ? "sel" : ""}" data-rej="${v}">Reject</button>`;
-    if (revealed && !abx) h += `<span class="muted">${esc(variants[v])}</span>`;
+    if (revealed && !abx) h += `<span class="muted">${esc(variants[v])}<br>${t.lufs[v].toFixed(1)} LUFS</span>`;
     h += `</div>`;
   });
   h += `</div>`;
@@ -339,6 +341,7 @@ function exportCsv() {
   a.href = URL.createObjectURL(blob); a.download = `listening_${new Date().toISOString().slice(0, 16)}.csv`; a.click();
 }
 
+$("#match").onchange = (e) => { e.target.blur(); if (trials[ti]?.buffers) select(current); };
 function go(d) { if (trials[ti + d]) { ti += d; loadTrial().catch(fail); } }
 $("#mode").onchange = (e) => { e.target.blur(); if (trials[ti]?.buffers) { current = 0; render(); } };
 document.addEventListener("keydown", (e) => {
