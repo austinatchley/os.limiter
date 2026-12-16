@@ -273,9 +273,13 @@ struct LFTrackedWindow {
     double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5; bool signStart = false;
     double aR = 0, aG = 0, lfMs = 1e-12, bbMs = 1e-12, last = 0, half = 10, w = 0; int64_t since = 0; bool first = true;
     static constexpr double kMaxMs = 50.0; int cap = 2;
+    // Optional second path (issue #21, x42-dpl style): one-pole low-pass of each channel, linked peak
+    // over the chain threshold, held lfPathW samples; the hold is the max of both paths.
+    bool lfPath = false; double lfC = 0, lfY[2]{}; int64_t lfPathW = 1; SlidingExtreme<true> lfSm;
     void prepare(double fs_, int, double ch, const SlotConfig& c) {
         cap = static_cast<int>(kMaxMs * 1e-3 * fs_) + 2;
         for (auto& s : sm) s.prepare(cap);
+        lfSm.prepare(cap);
         configure(fs_, ch, c); reset();
     }
     void configure(double fs_, double ch, const SlotConfig& c) {   // RT-safe: coefficients only
@@ -287,9 +291,12 @@ struct LFTrackedWindow {
         lp.design(c.get("lp_hz", 150.0), fs);
         maxMs = std::min(maxMs, kMaxMs); minMs = std::min(minMs, kMaxMs);
         aR = std::exp(-1.0 / (0.050 * fs)); aG = msCoef(c.get("glide_ms", 30.0), fs);
+        lfPath = c.get("lf_path", 0.0) != 0.0;
+        lfC = 1.0 - std::exp(-2.0 * kPi * c.get("lf_path_hz", 500.0) / fs);
+        lfPathW = std::max<int64_t>(1, static_cast<int64_t>(std::min(c.get("lf_path_ms", 16.0), kMaxMs) * 1e-3 * fs));
     }
     void reset() {
-        lp.reset(); for (auto& s : sm) s.reset();
+        lp.reset(); for (auto& s : sm) s.reset(); lfSm.reset(); lfY[0] = lfY[1] = 0;
         lfMs = bbMs = 1e-12; last = 0; half = 10; since = 0; first = true; w = 0;
     }
     int latency() const { return 0; }
@@ -317,6 +324,15 @@ struct LFTrackedWindow {
             b.windowMs[i] = w;
             int64_t W = std::max<int64_t>(1, static_cast<int64_t>(w * 1e-3 * fs));
             for (int ch = 0; ch < 2; ++ch) b.hold[ch][i] = sm[ch].push(b.link[ch][i], W);
+            if (lfPath) {
+                double pk = 0;
+                for (int ch = 0; ch < 2; ++ch) {
+                    lfY[ch] = lfC * b.x[ch][i] + (1.0 - lfC) * lfY[ch];
+                    pk = std::max(pk, std::abs(lfY[ch]));
+                }
+                const double lf = lfSm.push(dbOver(pk, b.thrDb), lfPathW);
+                for (int ch = 0; ch < 2; ++ch) b.hold[ch][i] = std::max(b.hold[ch][i], lf);
+            }
         }
     }
 };

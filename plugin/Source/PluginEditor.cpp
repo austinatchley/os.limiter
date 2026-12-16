@@ -49,7 +49,8 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     };
     dev(devSm, "dev_smoother", "Gain smoother. Cascade 3 has a continuous second derivative (C2): the gain never changes curvature abruptly.");
     dev(devRel, "dev_release", "Release law. A new engine is built off the audio thread and swapped in without a glitch.");
-    dev(devWin, "dev_window", "Hold window. LF tracked follows the bass half-period; Fixed uses the Character time directly.");
+    dev(devWin, "dev_window", "Hold window. LF tracked follows the bass half-period; Fixed uses the Character time directly. "
+                                  "LF path adds a second, 500 Hz low-passed detector held 16 ms (x42-dpl style), so bass peaks hold the gain down a little longer.");
     dev(devDet, "dev_detector", "Stage-1 detector. True peak reads 4x-interpolated peaks and adds 10 samples of latency.");
     dev(devTp, "dev_tp", "True-peak stage. Soft clip OS clips a 4x oversampled copy first, then the lookahead stage holds the ceiling. Adds 20 samples of latency.");
 }
