@@ -4,6 +4,9 @@
 #pragma once
 #include <functional>
 #include <sstream>
+#ifdef OSL_PROFILE_SLOTS
+#include <chrono>
+#endif
 
 #include "Components.h"
 
@@ -121,6 +124,16 @@ public:
     // RT-safe. n <= maxBlock. Stereo in place.
     void process(float* L, float* R, int n) {
         Block& b = blk_;
+#ifdef OSL_PROFILE_SLOTS   // osl_cpubench only: time spent per slot, in kSlotTimes order
+        auto t = std::chrono::steady_clock::now();
+        auto lap = [&](int k) {
+            auto now = std::chrono::steady_clock::now();
+            slotNs_[k] += static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - t).count());
+            t = now;
+        };
+#else
+        auto lap = [](int) {};
+#endif
         b.n = n; b.ceilingDb = cfg_.ceilingDb; b.thrDb = cfg_.ceilingDb - cfg_.headroomDb;
         for (int i = 0; i < n; ++i) {
             if (inGain_ != inGainTarget_) {
@@ -132,11 +145,12 @@ public:
             const float l = std::isfinite(L[i]) ? L[i] : 0.0f, r = std::isfinite(R[i]) ? R[i] : 0.0f;
             b.x[0][i] = static_cast<double>(l) * inGain_; b.x[1][i] = static_cast<double>(r) * inGain_;
         }
-        std::visit([&](auto& c) { c.process(b); }, det_);
-        std::visit([&](auto& c) { c.process(b); }, lnk_);
-        std::visit([&](auto& c) { c.process(b); }, win_);
-        std::visit([&](auto& c) { c.process(b); }, rel_);
-        std::visit([&](auto& c) { c.process(b); }, smo_);
+        lap(0);
+        std::visit([&](auto& c) { c.process(b); }, det_); lap(1);
+        std::visit([&](auto& c) { c.process(b); }, lnk_); lap(2);
+        std::visit([&](auto& c) { c.process(b); }, win_); lap(3);
+        std::visit([&](auto& c) { c.process(b); }, rel_); lap(4);
+        std::visit([&](auto& c) { c.process(b); }, smo_); lap(5);
         std::visit([&](auto& tp) {
             for (int i = 0; i < n; ++i) {
                 double l = b.x[0][i] * std::pow(10.0, -b.gr[0][i] / 20.0);
@@ -147,7 +161,15 @@ public:
                 L[i] = static_cast<float>(l); R[i] = static_cast<float>(r);
             }
         }, tp_);
+        lap(6);
     }
+
+#ifdef OSL_PROFILE_SLOTS
+    // input gain, detector, linker, window, release, smoother, gain + TP stage
+    static constexpr int kSlotTimes = 7;
+    const double* slotNs() const { return slotNs_; }
+    void resetSlotNs() { for (double& v : slotNs_) v = 0; }
+#endif
 
     void resetMeters() { maxGr_ = maxTpGr_ = 0; }
     double maxGr() const { return maxGr_; }
@@ -171,6 +193,9 @@ private:
     double inGainTarget_ = 1, gainSmooth_ = 0;
     Config cfg_; double fs_ = 48000; int maxBlock_ = 0; double inGain_ = 1, maxGr_ = 0, maxTpGr_ = 0;
     Block blk_;
+#ifdef OSL_PROFILE_SLOTS
+    double slotNs_[7] = {};
+#endif
     DetectorV det_; LinkerV lnk_; WindowV win_; ReleaseV rel_; SmootherV smo_; TPV tp_;
 };
 

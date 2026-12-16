@@ -17,6 +17,11 @@ jobs:
         run: |
           cmake -S cpp -B build-strict -DCMAKE_BUILD_TYPE=Release -DOSL_WERROR=ON
           cmake --build build-strict --parallel
+      - name: CPU share of every component vs stored (osl_cpubench)
+        # Fails if a component takes more than 1.5 x its stored share of the default chain's time
+        # (+ 2 % of the chain), or the default chain drops below x10 realtime. After an intended change:
+        # osl_cpubench --write fixtures/expected/cpu.json
+        run: build-strict/osl_cpubench --check fixtures/expected/cpu.json
       - name: osl_tests under ASan + UBSan
         run: |
           cmake -S cpp -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_SANITIZE=ON
