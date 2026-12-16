@@ -7,6 +7,7 @@ Bugs found in the engine, the Python reference and the tooling. Each links to it
 | # | Issue | Severity | Changes the sound to fix? |
 |---|---|---|---|
 | [#2](https://github.com/austinatchley/os.limiter/issues/2) | `lf_tracked`: first half-period measured from stream start, not a zero crossing. The fix exists as the opt-in `window.sign_start` (PR #19); making it the default is the owner's call after listening | Low: first ~0.5 s only | Yes, slightly |
+| [#37](https://github.com/austinatchley/os.limiter/issues/37) | At 44.1 kHz the default reaches -0.566 dBTP on the 16x reference (ceiling -0.6): the TP FIR is designed for 48 kHz. `tp.hf_hz` 17000 holds it; making that (or a per-rate FIR) the default is the owner's call | Low: up to 0.034 dB, 9/165 grid points, one mix | Yes, at 44.1 kHz only |
 
 Not bugs, but still open: #8 (what is needed before the Python reference can be retired: owner decisions), #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
 
