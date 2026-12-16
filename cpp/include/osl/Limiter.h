@@ -10,6 +10,18 @@
 
 #include "Components.h"
 
+// RealtimeSanitizer (#12): with clang >= 20 and -fsanitize=realtime, every function marked
+// OSL_NONBLOCKING aborts the program if it allocates, locks or makes a blocking system call,
+// directly or in anything it calls. Elsewhere the mark is empty.
+#if defined(__clang__) && defined(__has_cpp_attribute)
+#if __has_cpp_attribute(clang::nonblocking)
+#define OSL_NONBLOCKING [[clang::nonblocking]]
+#endif
+#endif
+#ifndef OSL_NONBLOCKING
+#define OSL_NONBLOCKING
+#endif
+
 namespace osl {
 
 using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector, BassAwareDetector>;
@@ -98,15 +110,15 @@ public:
     }
 
     // ---- live parameter changes: RT-safe (no allocation, no state reset) ----
-    void setInputGainDb(double db) { cfg_.inputGainDb = db; inGainTarget_ = std::pow(10.0, db / 20.0); }
-    void setCeilingDb(double db) { cfg_.ceilingDb = db; }                // applied per block (threshold)
-    void setCharacter(double c) {
+    void setInputGainDb(double db) noexcept OSL_NONBLOCKING { cfg_.inputGainDb = db; inGainTarget_ = std::pow(10.0, db / 20.0); }
+    void setCeilingDb(double db) noexcept OSL_NONBLOCKING { cfg_.ceilingDb = db; }                // applied per block (threshold)
+    void setCharacter(double c) noexcept OSL_NONBLOCKING {
         cfg_.character = std::clamp(c, 0.0, 1.0);
         reconfigure();
     }
     // Change one numeric slot parameter, e.g. ("linker", "min", 0.3). Keys must already exist in the
     // slot's map to stay allocation-free; prime them via Config before prepare() for automation.
-    void setSlotParam(const char* slot, const char* key, double v) {
+    void setSlotParam(const char* slot, const char* key, double v) noexcept OSL_NONBLOCKING {
         auto* sc = cfg_.slot(slot);
         auto it = sc->v.find(key);
         if (it != sc->v.end()) it->second = v;
@@ -122,7 +134,7 @@ public:
     }
 
     // RT-safe. n <= maxBlock. Stereo in place.
-    void process(float* L, float* R, int n) {
+    void process(float* L, float* R, int n) noexcept OSL_NONBLOCKING {
         Block& b = blk_;
 #ifdef OSL_PROFILE_SLOTS   // osl_cpubench only: time spent per slot, in kSlotTimes order
         auto t = std::chrono::steady_clock::now();

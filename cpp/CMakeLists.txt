@@ -6,12 +6,22 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # -Wconversion, which flags every int index, so the strict set is GCC's). OSL_SANITIZE: ASan + UBSan.
 option(OSL_WERROR "Strict warnings as errors (GCC)" OFF)
 option(OSL_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+# OSL_RTSAN: RealtimeSanitizer (clang >= 20). Functions marked OSL_NONBLOCKING (Limiter::process and the
+# setters the audio thread calls) abort on any allocation, lock or blocking system call.
+option(OSL_RTSAN "Build with RealtimeSanitizer (clang >= 20)" OFF)
 if(OSL_WERROR AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   add_compile_options(-Wall -Wextra -Wconversion -Wshadow -Wdouble-promotion -Werror)
 endif()
 if(OSL_SANITIZE AND NOT MSVC)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
+endif()
+if(OSL_RTSAN)
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 20)
+    message(FATAL_ERROR "OSL_RTSAN needs clang >= 20 (configure with -DCMAKE_CXX_COMPILER=clang++-20)")
+  endif()
+  add_compile_options(-fsanitize=realtime)
+  add_link_options(-fsanitize=realtime)
 endif()
 add_library(osl_core INTERFACE)
 target_include_directories(osl_core INTERFACE include)
@@ -53,6 +63,12 @@ endif()
 
 enable_testing()
 add_test(NAME osl_tests COMMAND osl_tests)
+if(OSL_RTSAN)
+  add_executable(osl_rtsan_selfcheck tests/rtsan_selfcheck.cpp)
+  target_link_libraries(osl_rtsan_selfcheck osl_core)
+  add_test(NAME rtsan_selfcheck COMMAND osl_rtsan_selfcheck)
+  set_tests_properties(rtsan_selfcheck PROPERTIES WILL_FAIL TRUE)
+endif()
 
 # osl_bench against the stored Python results, without Python (ctest --test-dir cpp/build).
 # Keep the arguments in step with EXPECTED_RUNS in oslimiter/fixtures.py.

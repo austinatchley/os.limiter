@@ -34,3 +34,30 @@ jobs:
                    window.type=note window.type=fixed linker.type=mid_weighted; do
             build-asan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $s
           done
+
+  realtime-sanitizer:
+    # RealtimeSanitizer (clang >= 20, from the Ubuntu archive): Limiter::process and the setters the
+    # audio thread calls are marked OSL_NONBLOCKING, so any allocation, lock or blocking system call
+    # inside them aborts the run. rtsan_selfcheck must fail, which proves the sanitizer is live.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install clang 20
+        run: sudo apt-get update && sudo apt-get install -y clang-20 libclang-rt-20-dev ninja-build
+      - name: Build with -fsanitize=realtime
+        run: |
+          cmake -S cpp -B build-rtsan -G Ninja -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_RTSAN=ON
+          cmake --build build-rtsan --parallel --target osl_tests osl_render osl_rtsan_selfcheck
+      - name: osl_tests and the self-check under RealtimeSanitizer
+        run: ctest --test-dir build-rtsan -R "osl_tests|rtsan_selfcheck" --output-on-failure
+      - name: Every component variant on a corpus mix under RealtimeSanitizer
+        run: |
+          for s in "" detector.type=true_peak detector.type=slope_predict detector.type=bass_aware \
+                   tp.type=softclip_os tp.type=hard_clip tp.type=none \
+                   release.type=crest release.type=dual release.type=one_pole \
+                   smoother.type=slew_jerk smoother.type=smoothstep smoother.type=raised_cosine smoother.type=none \
+                   window.type=note window.type=fixed window.type=none linker.type=mid_weighted linker.type=dual_mono \
+                   linker.type=fixed; do
+            build-rtsan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $s
+          done
