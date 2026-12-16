@@ -124,6 +124,21 @@ def test_character_monotone_sub_distortion(character):
         assert h3(character) <= h3(character - 0.25) + 0.5
 
 
+def test_character_trades_loudness_for_hold():
+    """With the plugin's detector and release: turning left gives more loudness for the same Input with
+    less stage-1 reduction, and turning right does not hold the mix down much longer than 50 %."""
+    from oslimiter.analysis import lufs_i
+    x = C.normalise(C.synth_items(dur=4.0), CEIL, 0.0)["mix_edm"][0] * 10 ** (9 / 20)
+    cfg = {"detector": {"type": "bass_aware"}, "release": {"type": "one_pole"}, "smoother": {"type": "cascade", "order": 3}}
+    loud, gr = [], []
+    for c in (0.0, 0.25, 0.5, 0.75, 1.0):
+        y, ctx = Chain({**cfg, "character": c}).process(x, FS, return_ctx=True)
+        loud.append(lufs_i(y, FS)); gr.append(ctx.sig["gr"].mean())
+    assert all(np.diff(loud) < 0) and all(np.diff(gr) > 0)
+    assert loud[0] - loud[2] > 0.3
+    assert gr[4] < 1.5 * gr[2]
+
+
 def test_below_threshold_is_transparent():
     """Signals that never reach threshold pass bit-transparently (apart from latency alignment)."""
     rng = np.random.default_rng(1)

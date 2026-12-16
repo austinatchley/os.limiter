@@ -9,9 +9,9 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     ceiling.attach(st, "ceiling", -0.6, "Output ceiling in dBTP. Held by a separate 4x-oversampled true-peak stage "
                                          "(0.5 ms lookahead, Hann-shaped gain), checked against a 16x reference meter.");
     character.attach(st, "character", 50.0,
-                     "Sets how long the gain is held around low-frequency peaks.\n"
-                     "Left: short hold, fast recovery, more punch.\n"
-                     "Right: the hold tracks the bass wavelength (5-20 ms) so subs are not modulated within a cycle.");
+                     "Sets how peaks are handled.\n"
+                     "Left: loud. Short peaks are shaved and the rest of the mix stays up.\n"
+                     "Right: clean lows. The hold tracks the bass wavelength (5-20 ms) so subs are not modulated within a cycle.");
     output.attach(st, "output_gain", 0.0, "Level after the limiter. Changes loudness only: the limiting stays the same.");
     output.slider.getProperties().set("bipolarFrom", 0.0);   // arc shows the cut: empty at 0 dB
     for (auto* k : {&gain, &ceiling, &output, &character}) addAndMakeVisible(k);

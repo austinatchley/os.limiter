@@ -103,7 +103,7 @@ Auto (AL-1-style Threshold/Min/Max/Slope): `λ = min + (max − min) · clamp((�
 |---|---|
 | Input Gain (dB) | multiplicative, smoothed |
 | Ceiling (−0.6 default) | T = ceiling − 0.3, c = ceiling − 0.05 |
-| Character 0–100 % | W 0.5 ms → wavelength-tracked (5–20 ms); fast release 15 → 80 ms; slow release 250 → 900 ms; smoother τ 0.15 → 1.2 ms. All geometric except W. |
+| Character 0–100 % | Values at 0 / 50 / 100 %, each half with its own range. W: 25 / 50 / 100 % of the way from 0.5 ms to wavelength-tracked (5–20 ms). One-pole release 20 / 35 / 45 ms. Dual: fast 15 / 35 / 45 ms, slow 250 / 474 / 550 ms. Smoother τ 0.25 / 0.42 / 1.2 ms. `bass_aware` threshold raise 2.5 / 1.3 / 1.3 dB. All geometric except W and the raise. |
 | Stereo Link | Auto (correlation) or fixed 0–100 % |
 | (optional 5th) TP Mode | Strict (≈0.6 ms latency) / Zero-latency clip |
 

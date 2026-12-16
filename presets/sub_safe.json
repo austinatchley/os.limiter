@@ -1,6 +1,6 @@
 {
-  "_doc": "Character 85 + crest release: cleanest low end, costs loudness efficiency.",
-  "character": 0.85,
+  "_doc": "Character 100: cleanest low end, quick release so detail is kept.",
+  "character": 1.0,
   "detector": {
     "type": "bass_aware"
   },
@@ -11,7 +11,7 @@
     "type": "lf_tracked"
   },
   "release": {
-    "type": "crest"
+    "type": "one_pole"
   },
   "smoother": {
     "type": "cascade",
