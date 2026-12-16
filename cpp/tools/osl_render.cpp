@@ -21,20 +21,21 @@ int main(int argc, char** argv) {
             if (!std::strcmp(argv[i], "--block") && i + 1 < argc) block = std::atoi(argv[++i]);
             else cfg.set(argv[i]);
         }
-        size_t n = in.d.size() / in.ch;
+        const size_t ch = static_cast<size_t>(in.ch), n = in.d.size() / ch;
         std::vector<float> L(n), R(n);
-        for (size_t i = 0; i < n; ++i) { L[i] = in.d[i * in.ch]; R[i] = in.d[i * in.ch + (in.ch > 1 ? 1 : 0)]; }
+        for (size_t i = 0; i < n; ++i) { L[i] = in.d[i * ch]; R[i] = in.d[i * ch + (ch > 1 ? 1 : 0)]; }
         osl::Limiter lim; lim.prepare(in.fs, block, cfg);
         int lat = lim.latency();
-        L.resize(n + lat, 0.f); R.resize(n + lat, 0.f);    // flush tail
+        const size_t ulat = static_cast<size_t>(lat), ublock = static_cast<size_t>(block);
+        L.resize(n + ulat, 0.f); R.resize(n + ulat, 0.f);    // flush tail
         auto t0 = std::chrono::steady_clock::now();
-        for (size_t s = 0; s < L.size(); s += block) {
-            int m = static_cast<int>(std::min<size_t>(block, L.size() - s));
+        for (size_t s = 0; s < L.size(); s += ublock) {
+            int m = static_cast<int>(std::min<size_t>(ublock, L.size() - s));
             lim.process(&L[s], &R[s], m);
         }
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         Wav out; out.fs = in.fs; out.ch = 2; out.d.resize(2 * n);
-        for (size_t i = 0; i < n; ++i) { out.d[2 * i] = L[i + lat]; out.d[2 * i + 1] = R[i + lat]; }
+        for (size_t i = 0; i < n; ++i) { out.d[2 * i] = L[i + ulat]; out.d[2 * i + 1] = R[i + ulat]; }
         writeWav(argv[2], out);
         std::fprintf(stderr, "latency %d samples, max GR %.2f dB, max TP-GR %.2f dB, realtime x%.0f\n",
                      lat, lim.maxGr(), lim.maxTpGr(), (static_cast<double>(n) / static_cast<double>(in.fs)) / secs);

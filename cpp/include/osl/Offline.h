@@ -104,7 +104,7 @@ inline Render render(const Config& cfg, const Stereo& x, double fs, int block = 
     r.tr.latency = lat;
     r.out.l.resize(n); r.out.r.resize(n); r.tr.grL.resize(n); r.tr.grR.resize(n); r.tr.tpGr.resize(n);
     for (size_t i = 0; i < n; ++i) {
-        r.out.l[i] = L[i + (size_t)lat]; r.out.r[i] = R[i + (size_t)lat];
+        r.out.l[i] = static_cast<double>(L[i + (size_t)lat]); r.out.r[i] = static_cast<double>(R[i + (size_t)lat]);
         r.tr.grL[i] = grL[i + (size_t)dl]; r.tr.grR[i] = grR[i + (size_t)dl];   // stage-1 GR: detector time
         r.tr.tpGr[i] = tp[i + (size_t)lat];                                      // TP GR: output time
     }

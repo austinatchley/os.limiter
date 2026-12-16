@@ -35,7 +35,7 @@ inline float decodeSample(const char* p, int bits, bool isFloat, bool bigEndian,
         if (bits == 32) { float v; std::memcpy(&v, b, 4); return v; }
         double v; std::memcpy(&v, b, 8); return static_cast<float>(v);
     }
-    if (bits == 8 && unsigned8) return (static_cast<int>(b[0]) - 128) / 128.0f;
+    if (bits == 8 && unsigned8) return static_cast<float>(static_cast<int>(b[0]) - 128) / 128.0f;
     int64_t v = 0;
     for (int i = 0; i < nb; ++i) v |= static_cast<int64_t>(b[i]) << (8 * i);
     if (v & (int64_t(1) << (bits - 1))) v -= int64_t(1) << bits;                                // sign-extend
@@ -76,7 +76,7 @@ inline Wav readWav(const char* path) {
 // AIFF and AIFC (NONE/twos big-endian; sowt, 42n1, 23ni little-endian 16/24/32 bit; fl32/fl64 float).
 inline Wav readAiff(const char* path) {
     std::vector<char> buf = detail::slurp(path);
-    auto be = [&](size_t o, int n) { uint64_t v = 0; for (int i = 0; i < n; ++i) v = (v << 8) | static_cast<uint8_t>(buf[o + i]); return v; };
+    auto be = [&](size_t o, int n) { uint64_t v = 0; for (int i = 0; i < n; ++i) v = (v << 8) | static_cast<uint8_t>(buf[o + static_cast<size_t>(i)]); return v; };
     if (buf.size() < 12 || std::memcmp(&buf[0], "FORM", 4) || (std::memcmp(&buf[8], "AIFF", 4) && std::memcmp(&buf[8], "AIFC", 4)))
         throw std::runtime_error("not an AIFF");
     const bool aifc = !std::memcmp(&buf[8], "AIFC", 4);
@@ -319,9 +319,9 @@ inline void writeWavPcm(const char* path, const Wav& w, int bits) {
 
 // Split an interleaved WAV into two channels (mono is duplicated).
 inline void deinterleave(const Wav& w, std::vector<double>& l, std::vector<double>& r) {
-    size_t n = w.d.size() / static_cast<size_t>(w.ch);
+    const size_t ch = static_cast<size_t>(w.ch), n = w.d.size() / ch;
     l.resize(n); r.resize(n);
-    for (size_t i = 0; i < n; ++i) { l[i] = w.d[i * w.ch]; r[i] = w.d[i * w.ch + (w.ch > 1 ? 1 : 0)]; }
+    for (size_t i = 0; i < n; ++i) { l[i] = static_cast<double>(w.d[i * ch]); r[i] = static_cast<double>(w.d[i * ch + (ch > 1 ? 1 : 0)]); }
 }
 
 }  // namespace osl

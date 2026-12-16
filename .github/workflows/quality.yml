@@ -8,6 +8,16 @@ on:
   workflow_dispatch:
 
 jobs:
+  strict-clang:
+    # Same strict set as the GCC build below, with clang, whose -Wconversion includes -Wsign-conversion.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Strict warnings (clang, -Werror)
+        run: |
+          CXX=clang++ cmake -S cpp -B build-strict-clang -DCMAKE_BUILD_TYPE=Release -DOSL_WERROR_CLANG=ON
+          cmake --build build-strict-clang --parallel
   strict-and-sanitizers:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

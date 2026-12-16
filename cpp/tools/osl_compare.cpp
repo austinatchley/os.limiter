@@ -62,7 +62,7 @@ int main(int argc, char** argv) {
     if (E.empty() || G.empty() || E[0] != G[0]) { fail("columns differ"); return 1; }
     if (E.size() != G.size()) { fail("row count " + std::to_string(G.size()) + " vs " + std::to_string(E.size())); return 1; }
     const Row& head = E[0];
-    const auto col = [&](const char* n) { return std::find(head.begin(), head.end(), n) - head.begin(); };
+    const auto col = [&](const char* n) { return static_cast<size_t>(std::find(head.begin(), head.end(), n) - head.begin()); };
     const size_t cCombo = col("combo"), cSig = col("signal"), cRt = col("rt_factor");
     double worst = 0; std::string worstCol;
     for (size_t r = 1; r < E.size(); ++r) {
