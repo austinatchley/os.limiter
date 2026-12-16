@@ -237,7 +237,7 @@ static std::string labelValue(const Json& v) { return v.text(); }
 int main(int argc, char** argv) {
     try {
         if (argc < 2) { std::fprintf(stderr, "usage: osl_bench ofat|grid|preset|list [presets...] [options]\n"); return 1; }
-        std::string mode = argv[1], grid, base, character = "0.5", only, out = "bench_out", fixtures = "fixtures/corpus";
+        std::string mode = argv[1], grid, base, character, only, out = "bench_out", fixtures = "fixtures/corpus";
         std::vector<std::string> presets, corpus, stems; double over = 2.0; bool iso = false, noFixtures = false; int renderN = 0;
         std::vector<std::string>* listArg = &presets;
         for (int i = 2; i < argc; ++i) {
@@ -262,6 +262,8 @@ int main(int argc, char** argv) {
         Config baseCfg;
         if (!base.empty()) mergeJson(baseCfg, Json::load(base));
         std::vector<double> chars;
+        const bool explicitCharacter = !character.empty();   // --character overrides a preset's own
+        if (!explicitCharacter) character = "0.5";
         { std::stringstream ss(character); std::string t; while (std::getline(ss, t, ',')) chars.push_back(std::stod(t)); }
         std::vector<std::pair<std::string, Config>> cfgs;
         for (double ch : chars) {
@@ -307,6 +309,7 @@ int main(int argc, char** argv) {
             } else {
                 for (auto& p : presets) {
                     Config v = b; mergeJson(v, Json::load(p));
+                    if (explicitCharacter) v.character = ch;
                     cs.push_back({fsys::path(p).stem().string(), v});
                 }
             }
