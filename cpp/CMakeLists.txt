@@ -47,8 +47,6 @@ endif()
 
 enable_testing()
 add_test(NAME osl_tests COMMAND osl_tests)
-# the analysis metrics on stored clips vs stored Python values, without Python or the engine (#8)
-add_test(NAME analysis_matches_expected COMMAND osl_analyze --check ${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/analysis)
 
 # osl_bench against the stored Python results, without Python (ctest --test-dir cpp/build).
 # Keep the arguments in step with EXPECTED_RUNS in oslimiter/fixtures.py.
@@ -66,3 +64,6 @@ foreach(run preset_iso ofat)
   set_tests_properties(bench_run_${run} PROPERTIES FIXTURES_SETUP bench_${run})
   set_tests_properties(bench_matches_expected_${run} PROPERTIES FIXTURES_REQUIRED bench_${run})
 endforeach()
+
+# the analysis metrics on stored clips vs stored Python values, without Python or the engine (#8)
+add_test(NAME analysis_matches_expected COMMAND osl_analyze --check ${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/analysis)
