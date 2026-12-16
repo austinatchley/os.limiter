@@ -16,7 +16,7 @@ static const char* kReleaseIds[] = {"one_pole", "dual", "crest"};
 static const juce::StringArray kWindow{"LF tracked", "None", "Fixed"};
 static const char* kWindowIds[] = {"lf_tracked", "none", "fixed"};
 // Listening options for issue #9. Both change the plugin's latency (reported to the host on rebuild):
-// true_peak adds 10 samples (45 at 48 kHz), softclip_os has 20 instead of 35.
+// true_peak adds 10 samples (45 at 48 kHz), softclip_os 20 (55).
 static const juce::StringArray kDetector{"Bass-aware", "True peak"};
 static const char* kDetectorIds[] = {"bass_aware", "true_peak"};
 static const juce::StringArray kTp{"Lookahead Hann", "Soft clip OS"};

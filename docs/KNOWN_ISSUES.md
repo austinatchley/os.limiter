@@ -46,6 +46,9 @@ scipy's default `resample_poly` filter spans ±10 input samples for any oversamp
 ### `softclip_os` TP stage: edges and latency
 The stage resampled the whole file without padding, so its first and last samples were filtered against nothing, unlike a streaming engine, and it reported 12 samples of latency against a true 20 (10 up, 10 down). It now zero-pads 10 samples on each side and reports 20. Its `filter_latency` parameter was removed.
 
+### `softclip_os` TP stage: over the ceiling, and a false GR readout (#25)
+Filtering the clipped signal back to 1x rebuilt overshoot: up to +3.9 dBTP on the corpus grid (hats, +24 dB), about +1 dBTP on mixes. The clip is now followed by the `lookahead_hann` stage, which holds the ceiling on the whole grid (worst -0.64 dBTP on the 16x reference) and brings latency to 55 samples at 48 kHz. The TP reduction readout compared |in| with |out| per sample, so it read several dB wherever the filters moved a zero crossing. It now reports what the clip takes off the oversampled peak plus the second stage's gain.
+
 ### README claims
 - The component table listed `true_peak`, `note`, `softclip_os` and `hard_clip` as Python only; all are in the C++ engine now.
 - "All 6 presets hold -0.6 dBTP on the 16x reference" predated the true-peak FIR fix. Re-measured with `osl_bench` it holds at the bench's drive, but not at heavy drive (#1).

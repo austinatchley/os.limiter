@@ -51,7 +51,7 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     dev(devRel, "dev_release", "Release law. A new engine is built off the audio thread and swapped in without a glitch.");
     dev(devWin, "dev_window", "Hold window. LF tracked follows the bass half-period; Fixed uses the Character time directly.");
     dev(devDet, "dev_detector", "Stage-1 detector. True peak reads 4x-interpolated peaks and adds 10 samples of latency.");
-    dev(devTp, "dev_tp", "True-peak stage. Soft clip 4x OS clips an oversampled copy (20 samples latency) instead of the lookahead gain stage (35).");
+    dev(devTp, "dev_tp", "True-peak stage. Soft clip OS clips a 4x oversampled copy first, then the lookahead stage holds the ceiling. Adds 20 samples of latency.");
 }
 
 // footer: five dev switches after the Engine label

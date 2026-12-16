@@ -374,30 +374,6 @@ class HardClipTP(Component):
         ctx.sig["tp_gr"] = np.maximum(0, 20 * np.log10(np.maximum(np.abs(y).max(1), 1e-12) / c))
 
 
-@register("tp", "softclip_os")
-class SoftClipOSTP(Component):
-    DOC = "Oversampled C2 tanh soft-knee clip in the audio path. ~Zero lookahead; can exceed ceiling."
-    DEFAULTS = {"os": 4, "knee_db": 0.3, "guard_db": 0.05}
-    PAD = 10   # resample_poly's default filters span +-10 input samples (up) and +-10 (down)
-
-    def process(self, ctx):
-        y = ctx.sig["y"]
-        n = len(y)
-        k = 10 ** ((ctx.ceiling_db - self.p["knee_db"]) / 20)
-        c = 10 ** ((ctx.ceiling_db - self.p["guard_db"]) / 20)
-        # zero-pad both ends so the oversampled signal near the edges is the real (zero-extended)
-        # one, as a streaming implementation sees it; resample_poly alone treats it as zero there
-        P = self.PAD
-        up = signal.resample_poly(np.pad(y, ((P, P), (0, 0))), int(self.p["os"]), 1, axis=0)
-        a = np.abs(up)
-        up = np.sign(up) * np.where(a > k, k + (c - k) * np.tanh((a - k) / (c - k)), a)
-        out = signal.resample_poly(up, 1, int(self.p["os"]), axis=0)[P:P + n]
-        self.latency = 2 * P
-        ctx.sig["out"] = out
-        ctx.sig["tp_gr"] = np.maximum(0, 20 * np.log10(np.maximum(np.abs(y).max(1), 1e-12) /
-                                                         np.maximum(np.abs(out).max(1), 1e-12)))
-
-
 @register("tp", "lookahead_hann")
 class LookaheadHannTP(Component):
     DOC = ("Strict: causal 4x TP detector (sidechain only, shared 96-tap FIR) -> sliding min over "
@@ -406,26 +382,64 @@ class LookaheadHannTP(Component):
     DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 2.5, "hf_hz": 19000.0, "hf_ms": 2.0}
 
     def process(self, ctx):
+        g, self.latency = self.gain(ctx.sig["y"], ctx.ceiling_db, ctx.fs)
+        ctx.sig["out"] = ctx.sig["y"] * g[:, None]
+        ctx.sig["tp_gr"] = -20 * np.log10(g)
+
+    def gain(self, y, ceiling_db, fs):
+        """Gain per sample of y, and the latency of computing it."""
         from .tpfir import DELAY, OS, tp_fir
-        y = ctx.sig["y"]
         n = len(y)
-        c = 10 ** ((ctx.ceiling_db - self.p["guard_db"]) / 20)
+        c = 10 ** ((ceiling_db - self.p["guard_db"]) / 20)
         yp = np.vstack([y, np.zeros((DELAY + 2, 2))])           # flush the detector tail
         tpc = K.tp_detect_causal(np.ascontiguousarray(yp[:, 0]), np.ascontiguousarray(yp[:, 1]),
                                  tp_fir(), OS, DELAY)
         # HF-adaptive guard: 4x interpolation is ambiguous near Nyquist, so add margin in
         # proportion to the share of energy above hf_hz (zero for normal program material)
-        b1, a1 = _rbj_hp(self.p["hf_hz"], ctx.fs, 0.5411961001461969)
-        b2, a2 = _rbj_hp(self.p["hf_hz"], ctx.fs, 1.3065629648763766)
+        b1, a1 = _rbj_hp(self.p["hf_hz"], fs, 0.5411961001461969)
+        b2, a2 = _rbj_hp(self.p["hf_hz"], fs, 1.3065629648763766)
         frac = K.hf_fraction(np.ascontiguousarray(yp[:, 0]), np.ascontiguousarray(yp[:, 1]),
-                             np.array([b1, b2]), np.array([a1, a2]), ms_coef(self.p["hf_ms"], ctx.fs))
+                             np.array([b1, b2]), np.array([a1, a2]), ms_coef(self.p["hf_ms"], fs))
         cg = c * 10 ** (-self.p["hf_guard_db"] * np.minimum(1.0, frac) / 20)
         g_req = np.minimum(1.0, cg[DELAY:DELAY + n] / np.maximum(tpc[DELAY:DELAY + n], 1e-12))
-        La = max(2, int(round(self.p["la_ms"] * 1e-3 * ctx.fs)))
+        La = max(2, int(round(self.p["la_ms"] * 1e-3 * fs)))
         gmin = minimum_filter1d(g_req, La, origin=(La - 1) // 2, mode="nearest")
         w = np.hanning(La + 2)[1:-1]
         w /= w.sum()
         g = signal.lfilter(w, [1.0], np.concatenate([gmin, np.ones(La)]))[La - 1:La - 1 + n]
-        self.latency = La - 1 + DELAY
-        ctx.sig["out"] = y * g[:, None]
-        ctx.sig["tp_gr"] = -20 * np.log10(g)
+        return g, La - 1 + DELAY
+
+
+@register("tp", "softclip_os")
+class SoftClipOSTP(LookaheadHannTP):
+    DOC = ("Oversampled C2 tanh soft-knee clip in the audio path, then the lookahead_hann stage. "
+           "Filtering the clipped signal back to 1x rebuilds overshoot; the second stage holds the "
+           "ceiling. Latency = 20 + lookahead_hann's.")
+    DEFAULTS = {**LookaheadHannTP.DEFAULTS, "os": 4, "knee_db": 0.3}
+    PAD = 10   # resample_poly's default filters span +-10 input samples (up) and +-10 (down)
+
+    def process(self, ctx):
+        y = ctx.sig["y"]
+        n = len(y)
+        os_ = int(self.p["os"])
+        k = 10 ** ((ctx.ceiling_db - self.p["knee_db"]) / 20)
+        c = 10 ** ((ctx.ceiling_db - self.p["guard_db"]) / 20)
+        # zero-pad both ends so the oversampled signal near the edges is the real (zero-extended)
+        # one, as a streaming implementation sees it; resample_poly alone treats it as zero there.
+        # The second stage looks ahead into the clip's tail, so keep enough of that too.
+        P = self.PAD
+        tail = 64 + int(round(self.p["la_ms"] * 1e-3 * ctx.fs))
+        up = signal.resample_poly(np.pad(y, ((P, P + tail), (0, 0))), os_, 1, axis=0)
+        a = np.abs(up)
+        shaped = np.where(a > k, k + (c - k) * np.tanh((a - k) / (c - k)), a)
+        clipped = signal.resample_poly(np.sign(up) * shaped, 1, os_, axis=0)
+        g, lat = self.gain(clipped, ctx.ceiling_db, ctx.fs)
+        self.latency = 2 * P + lat
+        ctx.sig["out"] = (clipped * g[:, None])[P:P + n]
+        # GR readout: what the clip takes off the oversampled peak of each sample, plus the second
+        # stage. (Comparing |in| with |out| sample by sample reads high wherever the filters move a
+        # zero crossing.)
+        shape = (len(g), os_ * 2)
+        clip_gr = 20 * np.log10(np.maximum(a.reshape(shape).max(1), 1e-12) /
+                                np.maximum(shaped.reshape(shape).max(1), 1e-12))
+        ctx.sig["tp_gr"] = (clip_gr - 20 * np.log10(g))[P:P + n]

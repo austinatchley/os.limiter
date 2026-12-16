@@ -104,7 +104,7 @@ int main() {
         osl::Config cfg;
         if (std::string(kv[0]) == "detector.align") cfg.set("detector.type=true_peak");
         cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
-        const bool clipper = std::string(kv[1]) == "softclip_os" || std::string(kv[1]) == "hard_clip";
+        const bool clipper = std::string(kv[1]) == "hard_clip";
         osl::Limiter lim; lim.prepare(48000, 512, cfg);
         const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
         struct Seg { const char* name; int blocks; float (*gen)(long); };
@@ -161,10 +161,6 @@ int main() {
             for (int i = 0; i < m; ++i) { float v = float(1.5 * std::sin(2 * 3.141592653589793 * 50 * i / fs)) + nd(rng); A[i] = v; B[i] = 0.8f * v + nd(rng); }
             for (int s = 0; s < m; s += 1024) loud.process(&A[s], &B[s], std::min(1024, m - s));
             double sp = 0; for (int i = 0; i < m; ++i) sp = std::max<double>(sp, std::max(std::abs(A[i]), std::abs(B[i])));
-            if (std::string(t) == "tp.type=softclip_os") {                // known over: issue #25
-                std::printf("softclip_os @ %d: sample peak %.3f dBFS (ceiling -0.6)\n", static_cast<int>(fs), 20 * std::log10(sp));
-                continue;
-            }
             CHECK(20 * std::log10(sp) <= -0.6 + 1e-4, ("sample peak over the ceiling, " + tag).c_str());
             CHECK(tpEstimate(A, B) <= -0.6 + 0.01, ("TP estimate over the ceiling, " + tag).c_str());
         }

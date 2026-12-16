@@ -21,7 +21,7 @@ Every `[slot]` holds a swappable component:
 | window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note`, `none` |
 | release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
 | smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
-| tp | ★`lookahead_hann`, `none`; plus `softclip_os` and `hard_clip` (for comparison) |
+| tp | ★`lookahead_hann`, `none`; plus `softclip_os` (clips at 4x, then `lookahead_hann`) and `hard_clip` (for comparison) |
 
 `python -m oslimiter.bench list` prints them all with one-line descriptions. Every component exists in both the Python reference and the C++ engine; the plugin's dev switches expose smoother, release and window.
 
