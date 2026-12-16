@@ -1,0 +1,31 @@
+{
+ "_doc": "osl_cpubench: time each component takes in its slot of the plugin default chain, as a share of that chain's total time (mix_edm, +12 dB, 512-sample blocks). Regenerate with osl_cpubench --write.",
+ "default_realtime": 69,
+ "share": {
+  "input": 0.0056,
+  "detector=peak": 0.0542,
+  "detector=true_peak": 0.9117,
+  "detector=slope_predict": 0.0650,
+  "detector=bass_aware": 0.0744,
+  "linker=dual_mono": 0.0032,
+  "linker=fixed": 0.0033,
+  "linker=correlation": 0.0891,
+  "linker=mid_weighted": 0.0289,
+  "window=none": 0.0010,
+  "window=fixed": 0.0768,
+  "window=note": 0.0769,
+  "window=lf_tracked": 0.0772,
+  "release=one_pole": 0.0243,
+  "release=dual": 0.0242,
+  "release=crest": 0.0783,
+  "smoother=none": 0.0009,
+  "smoother=cascade": 0.0246,
+  "smoother=slew_jerk": 0.0799,
+  "smoother=raised_cosine": 0.0248,
+  "smoother=smoothstep": 0.0240,
+  "tp=none": 0.0693,
+  "tp=hard_clip": 0.1549,
+  "tp=lookahead_hann": 0.7036,
+  "tp=softclip_os": 2.4809
+ }
+}
