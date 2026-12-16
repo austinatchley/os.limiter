@@ -29,10 +29,15 @@ def _macro(lo, hi, mode, c):
     return lo + (hi - lo) * c
 
 
+def _macro3(lo, mid, hi, mode, c):
+    """Macro with its own value at 50 %, so each half of the knob has its own range."""
+    return _macro(lo, mid, mode, 2 * c) if c < 0.5 else _macro(mid, hi, mode, 2 * c - 1)
+
+
 class Component:
     """Base class. Subclasses declare:
          DEFAULTS  : {param: value}
-         CHARACTER : {param: (value_at_0, value_at_1, 'lin'|'geo')}  - macro mapping
+         CHARACTER : {param: (value_at_0, [value_at_50,] value_at_100, 'lin'|'geo')}  - macro mapping
          DOC       : one-line description
        Explicit params always override the Character mapping."""
     DEFAULTS = {}
@@ -43,8 +48,8 @@ class Component:
 
     def __init__(self, character=0.5, **params):
         p = dict(self.DEFAULTS)
-        for k, (lo, hi, mode) in self.CHARACTER.items():
-            p[k] = _macro(lo, hi, mode, character)
+        for k, m in self.CHARACTER.items():
+            p[k] = (_macro3 if len(m) == 4 else _macro)(*m, character)
         bad = set(params) - set(p) - {"type"}
         if bad:
             raise ValueError(f"{self.slot}.{self.name}: unknown params {sorted(bad)}; known {sorted(p)}")

@@ -43,13 +43,14 @@ struct PeakDetector {
 
 // Sample peak with a bass-dependent threshold. On normal material the threshold sits raise_db higher,
 // so the short TP stage takes the last dB; when content below lp_hz dominates (power share lo..hi) it
-// returns to the chain threshold, because the TP stage would distort a sustained sub.
+// returns to the chain threshold, because the TP stage would distort a sustained sub. Below Character
+// 50 the threshold rises further: peaks are shaved instead of turning the mix down.
 // Mirrors oslimiter/components.py BassAwareDetector.
 struct BassAwareDetector {
     Butter4LP lp; double raise = 1.3, lo = .7, hi = .9, aAvg = 0, aG = 0, lfP = 0, bbP = 0, bass = 0;
     void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
-    void configure(double fs, double, const SlotConfig& c) {   // RT-safe: coefficients only
-        raise = c.get("raise_db", 1.3); lo = c.get("lo", 0.7); hi = c.get("hi", 0.9);
+    void configure(double fs, double ch, const SlotConfig& c) {   // RT-safe: coefficients only
+        raise = c.get("raise_db", macro3(2.5, 1.3, 1.3, false, ch)); lo = c.get("lo", 0.7); hi = c.get("hi", 0.9);
         lp.design(c.get("lp_hz", 150.0), fs);
         aAvg = msCoef(c.get("avg_ms", 50.0), fs); aG = msCoef(c.get("glide_ms", 20.0), fs);
     }
@@ -282,7 +283,7 @@ struct LFTrackedWindow {
         mult = c.get("mult", 1.15); floorMs = c.get("floor_ms", 5.0); maxMs = c.get("max_ms", 20.0);
         minMs = c.get("min_ms", 0.5); presence = c.get("presence", 0.05);
         signStart = c.get("sign_start", 0.0) != 0.0;   // issue #2: first half-period from the first sign
-        amount = c.get("amount", macro(0.0, 1.0, false, ch));
+        amount = c.get("amount", macro3(0.25, 0.5, 1.0, false, ch));
         lp.design(c.get("lp_hz", 150.0), fs);
         maxMs = std::min(maxMs, kMaxMs); minMs = std::min(minMs, kMaxMs);
         aR = std::exp(-1.0 / (0.050 * fs)); aG = msCoef(c.get("glide_ms", 30.0), fs);
@@ -324,7 +325,7 @@ struct LFTrackedWindow {
 struct OnePoleRelease {
     double a = 0, e[2]{};
     void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
-    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c; a = msCoef(c.get("release_ms", macro(11, 110, true, ch)), fs); }
+    void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c; a = msCoef(c.get("release_ms", macro3(20, 11 * std::sqrt(10.0), 45, true, ch)), fs); }
     void reset() { e[0] = e[1] = 0; }
     int latency() const { return 0; }
     void process(Block& b) {
@@ -337,9 +338,9 @@ struct DualRelease {
     double aF = 0, aSA = 0, aSR = 0, f[2]{}, s[2]{};
     void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
     void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c;
-        aF = msCoef(c.get("fast_ms", macro(15, 80, true, ch)), fs);
+        aF = msCoef(c.get("fast_ms", macro3(15, 15 * std::sqrt(80.0 / 15), 45, true, ch)), fs);
         aSA = msCoef(c.get("sustain_att_ms", 60.0), fs);
-        aSR = msCoef(c.get("slow_ms", macro(250, 900, true, ch)), fs);
+        aSR = msCoef(c.get("slow_ms", macro3(250, 250 * std::sqrt(3.6), 550, true, ch)), fs);
     }
     void reset() { f[0] = f[1] = s[0] = s[1] = 0; }
     int latency() const { return 0; }
@@ -359,7 +360,7 @@ struct CrestRelease {
     void prepare(double fs_, int, double ch, const SlotConfig& c) { configure(fs_, ch, c); reset(); }
     void configure(double fs_, double ch, const SlotConfig& c) {   // RT-safe: coefficients only
         fs = fs_; a = msCoef(c.get("rms_ms", 40.0), fs);
-        fast = c.get("fast_ms", macro(15, 60, true, ch)); slow = c.get("slow_ms", macro(150, 700, true, ch));
+        fast = c.get("fast_ms", macro3(15, 30, 40, true, ch)); slow = c.get("slow_ms", macro3(150, 150 * std::sqrt(700.0 / 150), 400, true, ch));
         lo = c.get("crest_lo_db", 6.0); hi = c.get("crest_hi_db", 14.0);
     }
     void reset() { pk = ms = e[0] = e[1] = 0; }
@@ -394,7 +395,7 @@ struct CascadeSmoother {
     double a = 0, st[2][8]{}; int order = 2;
     void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
     void configure(double fs, double ch, const SlotConfig& c) { (void)fs; (void)ch; (void)c;
-        a = msCoef(c.get("tau_ms", macro(0.15, 1.2, true, ch)), fs);
+        a = msCoef(c.get("tau_ms", macro3(0.25, 0.15 * std::sqrt(8.0), 1.2, true, ch)), fs);
         order = std::clamp(static_cast<int>(c.get("order", 2)), 1, 8);
     }
     void reset() { for (auto& r : st) for (auto& v : r) v = 0; }

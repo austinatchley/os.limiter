@@ -96,8 +96,10 @@ class SlopePredictDetector(Component):
 class BassAwareDetector(Component):
     DOC = ("Sample peak with a bass-dependent threshold: raise_db higher on normal material, so the "
            "short TP stage takes the last dB; back to the chain threshold when content below lp_hz "
-           "dominates (power share lo..hi), where that stage would distort a sustained sub.")
-    DEFAULTS = {"raise_db": 1.3, "lo": 0.7, "hi": 0.9, "lp_hz": 150.0, "avg_ms": 50.0, "glide_ms": 20.0}
+           "dominates (power share lo..hi), where that stage would distort a sustained sub. Below "
+           "Character 50 the threshold rises further: peaks are shaved instead of turning the mix down.")
+    DEFAULTS = {"lo": 0.7, "hi": 0.9, "lp_hz": 150.0, "avg_ms": 50.0, "glide_ms": 20.0}
+    CHARACTER = {"raise_db": (2.5, 1.3, 1.3, "lin")}
 
     def process(self, ctx):
         mono = 0.5 * (ctx.x[:, 0] + ctx.x[:, 1])
@@ -217,7 +219,7 @@ class LFTrackedWindow(Component):
            "clamped [floor, max]; Character morphs from min_ms to that target.")
     DEFAULTS = {"lp_hz": 150.0, "mult": 1.15, "floor_ms": 5.0, "max_ms": 20.0,
                 "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0, "sign_start": 0}
-    CHARACTER = {"amount": (0.0, 1.0, "lin")}
+    CHARACTER = {"amount": (0.25, 0.5, 1.0, "lin")}
 
     def process(self, ctx):
         mono = 0.5 * (ctx.x[:, 0] + ctx.x[:, 1])
@@ -235,7 +237,7 @@ class LFTrackedWindow(Component):
 @register("release", "one_pole")
 class OnePoleRelease(Component):
     DOC = "Single exponential release (instant attack)."
-    CHARACTER = {"release_ms": (11.0, 110.0, "geo")}
+    CHARACTER = {"release_ms": (20.0, 11.0 * 10 ** 0.5, 45.0, "geo")}      # 34.8 ms at 50 %
 
     def process(self, ctx):
         a = ms_coef(self.p["release_ms"], ctx.fs)
@@ -247,7 +249,8 @@ class OnePoleRelease(Component):
 class DualRelease(Component):
     DOC = "max(fast env, slow sustain env): transients recover fast, dense passages slowly."
     DEFAULTS = {"sustain_att_ms": 60.0}
-    CHARACTER = {"fast_ms": (15.0, 80.0, "geo"), "slow_ms": (250.0, 900.0, "geo")}
+    CHARACTER = {"fast_ms": (15.0, 15.0 * (80 / 15) ** 0.5, 45.0, "geo"),
+                 "slow_ms": (250.0, 250.0 * 3.6 ** 0.5, 550.0, "geo")}    # 34.6 and 474 ms at 50 %
 
     def process(self, ctx):
         f, s1, s2 = (ms_coef(self.p[k], ctx.fs) for k in ("fast_ms", "sustain_att_ms", "slow_ms"))
@@ -260,7 +263,8 @@ class CrestRelease(Component):
     DOC = ("Release time from the input's short-term crest factor: spiky (high crest) -> fast, "
            "dense (low crest) -> slow.")
     DEFAULTS = {"crest_lo_db": 6.0, "crest_hi_db": 14.0, "rms_ms": 40.0}
-    CHARACTER = {"fast_ms": (15.0, 60.0, "geo"), "slow_ms": (150.0, 700.0, "geo")}
+    CHARACTER = {"fast_ms": (15.0, 30.0, 40.0, "geo"),
+                 "slow_ms": (150.0, 150.0 * (700 / 150) ** 0.5, 400.0, "geo")}    # 324 ms at 50 %
 
     def process(self, ctx):
         a = ms_coef(self.p["rms_ms"], ctx.fs)
@@ -288,7 +292,7 @@ class NoSmoother(Component):
 class CascadeSmoother(Component):
     DOC = "N identical one-poles: critically damped, C^(N-1) gain, never overshoots."
     DEFAULTS = {"order": 2}
-    CHARACTER = {"tau_ms": (0.15, 1.2, "geo")}
+    CHARACTER = {"tau_ms": (0.25, 0.15 * 8 ** 0.5, 1.2, "geo")}      # 0.42 ms at 50 %
 
     def process(self, ctx):
         a = ms_coef(self.p["tau_ms"], ctx.fs)

@@ -133,7 +133,7 @@ WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 a
 | Ceiling | −3…0 dBTP (default −0.6). The stage-1 threshold sits 1 dB above it, so the TP stage takes the last dB, and drops to 0.3 dB below it when content under 150 Hz dominates, which keeps sustained sub clean |
 | Output | −24…0 dB after the limiter, 20 ms glide. Level only: the limiting does not change, and it cannot raise peaks over the ceiling |
 | Gain Match | Turns the output down by the Input boost (Input +8 → −8 dB, on top of Output), to hear the limiting without the added loudness. It does nothing when Input is at or below 0. Switch it off for the final master |
-| Character | 0–100 %. Moves the hold window from 0.5 ms to the wavelength-tracked value (5–20 ms), release 11→110 ms (35 ms at 50 %), smoother τ 0.15→1.2 ms |
+| Character | 0–100 %. Left: loud. The stage-1 threshold rises by up to 1.2 dB, so the true-peak stage shaves short peaks and the mix stays up. Right: clean lows. The hold grows to the wavelength-tracked value (5–20 ms) with a quick release. Release 20→35→45 ms, smoother τ 0.25→0.42→1.2 ms (at 0, 50 and 100 %) |
 | Stereo Link | Auto (correlation, 50–100 %), Dual Mono, Full |
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
 
@@ -198,17 +198,17 @@ These are equal-loudness comparisons (`--iso`). Each preset's drive is adjusted 
 | preset | drive | punch | sub H3 (41 Hz) | sub IMD | SMPTE IMD | image wander |
 |---|---|---|---|---|---|---|
 | **recommended** | 0.00 dB | −0.34 | −50.1 dB | −52.9 dB | −61.4 dB | 0.04 dB |
-| sub_safe | +3.01 dB | −0.05 | −102.8 dB | −104.5 dB | −109.6 dB | 0.04 dB |
+| sub_safe | +0.16 dB | −0.29 | −85.4 dB | −86.5 dB | −93.4 dB | 0.04 dB |
 | al1_style | +1.78 dB | +0.28 | −59.5 dB | −49.5 dB | −87.7 dB | 0.32 dB |
 | classic | +0.89 dB | 0.00 | −40.3 dB | −43.8 dB | −46.3 dB | 0.00 dB |
 | recommended_dual | +0.31 dB | −0.33 | −52.9 dB | −55.6 dB | −62.8 dB | 0.04 dB |
-| punchy | −0.12 dB | −0.38 | −34.4 dB | −36.2 dB | −40.3 dB | 0.04 dB |
+| punchy | −0.14 dB | −0.38 | −40.0 dB | −42.2 dB | −48.0 dB | 0.02 dB |
 
 `al1_style` and `classic` are fixed reference points: they keep the `peak` detector and a 63 ms release.
 
 Main findings:
 
-1. **Character is the real trade-off.** The hold length trades loudness efficiency for sub cleanliness. Going from 0 to 100 drops 41 Hz H3 from about −31 dB to below −95 dB, but costs 2.5–4.5 dB of drive at equal loudness.
+1. **Character is the real trade-off.** Left gives more loudness for the same Input by shaving peaks, at the cost of softer transients. Right holds the gain over each bass cycle: going from 0 to 100 drops 41 Hz H3 from about −33 dB to −85 dB. The release stays quick (45 ms), so at moderate loudness it costs little drive; pushed very loud, it holds the mix down more than the left does.
 2. A **3-pole critically damped smoother** beats 2-pole, smoothstep, raised-cosine and slew/jerk on modulation and IMD.
 3. **Wavelength-tracked windows** beat fixed or note-based windows by about 11–15 dB on sub H3 at the same Character.
 4. A strict TP ceiling is impossible with zero total latency. The 0.73 ms TP-only stage achieves it while stage 1 stays zero-lookahead. 4× detection alone under-reads near Nyquist, which the HF-adaptive guard fixes. It costs nothing measurable on normal mixes.

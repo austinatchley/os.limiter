@@ -14,6 +14,10 @@ constexpr double kPi = 3.14159265358979323846;
 
 inline double msCoef(double ms, double fs) { return ms > 0 ? std::exp(-1.0 / (ms * 1e-3 * fs)) : 0.0; }
 inline double macro(double lo, double hi, bool geo, double c) { return geo ? lo * std::pow(hi / lo, c) : lo + (hi - lo) * c; }
+// Character macro with its own value at 50 %, so each half of the knob has its own range.
+inline double macro3(double lo, double mid, double hi, bool geo, double c) {
+    return c < 0.5 ? macro(lo, mid, geo, 2 * c) : macro(mid, hi, geo, 2 * c - 1);
+}
 inline double dbOver(double a, double thrDb) { return std::max(0.0, 20.0 * std::log10(std::max(a, 1e-12)) - thrDb); }
 
 // Parameter bag for one slot: type name + explicit overrides. Looked up only in prepare().

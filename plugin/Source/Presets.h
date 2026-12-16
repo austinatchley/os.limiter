@@ -32,7 +32,7 @@ public:
         f("Default", "Balanced starting point: tracked sub window, correlation link.",       -0.6f, 50, 0, 0, 0, 0);
         f("Transparent", "Longer hold and dual release: least audible on dense masters.",    -0.6f, 70, 0, 0, 1, 0);
         f("Punchy", "Short hold, fast recovery: keeps transient snap, more LF movement.",     -0.6f, 20, 0, 0, 0, 0);
-        f("Sub-Safe", "Maximum LF hold and crest-adaptive release for bass-heavy mixes.",     -0.6f, 85, 0, 0, 2, 0);
+        f("Sub-Safe", "Longest bass hold with a quick release: clean subs, detail kept.",     -0.6f, 100, 0, 0, 0, 0);
         f("Streaming -1 dBTP", "Default behaviour with the ceiling at -1.0 dBTP.",            -1.0f, 50, 0, 0, 0, 0);
         f("Wide Image", "Independent L/R gain: most transparent on wide material.",          -0.6f, 50, 1, 0, 0, 0);
         f("Locked Image", "Fully linked gain: the stereo image never moves.",                -0.6f, 50, 2, 0, 0, 0);
