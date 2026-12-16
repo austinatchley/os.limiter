@@ -73,3 +73,29 @@ def test_measure_matches_python(items, name, cfg):
             assert math.isnan(c), k
         else:
             assert abs(c - v) <= TOL * max(1.0, abs(v)), f"{k}: C++ {c!r} vs Python {v!r}"
+
+
+def test_stored_analysis_fixtures_are_current():
+    """fixtures/analysis/expected.json (checked by `osl_analyze --check` in CTest, without Python) must
+    still be what oslimiter.analysis.measure gives on the stored clips. If this fails after an intended
+    change to the analysis, regenerate: python -m oslimiter.fixtures analysis"""
+    import json
+    from oslimiter.fixtures import ANALYSIS
+    man = json.load(open(os.path.join(ANALYSIS, "expected.json")))
+    s = man["gr_scale"]
+    for case, c in man["cases"].items():
+        rd = lambda n: sf.read(os.path.join(ANALYSIS, case, n + ".flac"), always_2d=True)[0]  # noqa: E731
+        a = c["args"]
+        meta = {}
+        if "onsets" in a:
+            meta["onsets"] = a["onsets"]
+        if "probes" in a:
+            meta["probes"] = {k: tuple(v) for k, v in a["probes"].items()}
+        ctx = SimpleNamespace(sig={"gr": rd("gr").T * s, "tp_gr": rd("tpgr")[:, 0] * s, "cpu_s": 1.0},
+                              latency=a["latency"])
+        py = measure(rd("x"), rd("y"), ctx, man["fs"], meta)
+        for k, v in c["expected"].items():
+            if v is None:
+                assert math.isnan(py[k]), (case, k)
+            else:
+                assert abs(py[k] - v) <= 1e-9 * max(1.0, abs(v)), (case, k, py[k], v)

@@ -41,7 +41,8 @@ cpp/include/osl/     header-only C++17 engine (no JUCE dependency); TpFir.h is g
 cpp/tools/           osl_render: offline renderer (parity, CPU, batch renders); osl_meter: C++ loudness/TP meter CLI;
                      osl_process: C++ port of the CLI (`python -m oslimiter`); osl_bench: C++ port of the benchmark;
                      osl_analyze: the analysis metrics on an in/out pair
-fixtures/            the synthetic corpus as WAV + manifest, and Python bench results the C++ bench must match
+fixtures/            the synthetic corpus as WAV + manifest, Python bench results the C++ bench must match, and
+                     analysis/: short limiter clips with Python's metric values (osl_analyze --check, no Python)
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
 plugin/              JUCE 8 plugin (VST3/AU/Standalone), osl_host_render (renders through the real binary), osl_shootout,
                      osl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
