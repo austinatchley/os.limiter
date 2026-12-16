@@ -116,7 +116,7 @@ An agent (or a scheduled job) can iterate safely like this:
 ### B0. Setup (once per session)
 
 - Calibrated monitoring, fixed level (e.g. 79–83 dB SPL C-weighted for pink noise at −20 dBFS RMS). Don't touch the volume during a round.
-- Use `listening/blind_test.html` (open in Chrome; pick the `renders` folder). It plays all variants in sync, loudness-matched, shuffled behind letters, and exports a CSV.
+- Run `listening/listen.py`. It opens the test in the browser with every set of renders listed, plays all variants in sync, loudness-matched, shuffled behind letters, and saves the answers next to the renders. Quick mode asks for a favourite and rejects; the rating mode has sliders and a CSV export.
 - Generate material: `python -m oslimiter.bench preset presets/*.json --iso --render 6 --corpus ... --stems ...`. This writes `bench_out/renders/<variant>/<clip>.wav` plus a `_reference` folder (unlimited input at the same loudness).
 - **Add Pro-L 2:** render the same clips through Pro-L 2, with:
   - the same ceiling (−0.6, TP on) and the same output LUFS;

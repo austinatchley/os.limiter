@@ -45,7 +45,7 @@ fixtures/            the synthetic corpus as WAV + manifest, and Python bench re
 cpp/tests/           C++ tests: block-size invariance, zero allocations, automation fuzz
 plugin/              JUCE 8 plugin (VST3/AU/Standalone), osl_host_render (renders through the real binary), osl_shootout,
                      osl_ui_snapshot (plays a file through the processor and renders the editor to PNG)
-listening/           blind_test.html: blind MUSHRA-style rating + ABX, loudness-matched, CSV export
+listening/           listen.py opens the blind listening test: favourites, MUSHRA-style rating, ABX; loudness-matched
 tests/               pytest: properties (71), C++ parity (26), plugin parity (11), meters vs Python (15)
 DESIGN.md            DSP research and rationale; TESTING.md: the full agentic + human test plan
 legacy/              the first single-file prototype (kept for its --compare tool)
@@ -75,7 +75,15 @@ python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' -
 
 `cpp/build/osl_bench` takes the same arguments and writes the same files, several times faster. It reads WAV, AIFF and FLAC and takes the synthetic corpus from `fixtures/corpus`. `tests/test_bench.py` checks it against stored Python results.
 
-Then open `listening/blind_test.html` in Chrome and pick `bench_out/renders`. Drop Pro-L 2 renders into `bench_out/renders/prol2/` with the same file names; render them from the sources in `bench_out/inputs/`.
+Then run the blind listening test:
+
+```bash
+listening/listen.py            # or: listening/listen.py path/to/run
+```
+
+It opens in your browser with every set of renders listed, newest first. Versions are loudness-matched and hidden behind letters; answers are saved next to the renders in `listening_results.json`. A set is any folder in `tmp/`, `bench_out/` or `~/os.limiter-shootout*` with `renders/<version>/<song>.wav`; an optional `note.txt` beside `renders/` is shown above the test.
+
+To compare with Pro-L 2, drop its renders into `bench_out/renders/prol2/` with the same file names; render them from the sources in `bench_out/inputs/`.
 
 Build and test the C++ engine:
 
