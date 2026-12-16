@@ -69,6 +69,28 @@ def test_ceiling_edge_signals(kind):
         assert true_peak_ref_db(y) <= CEIL + 0.05, "continuous-time reference"
 
 
+@pytest.mark.parametrize("kind", EDGE)
+def test_softclip_holds_ceiling(kind):
+    """Issue #25: filtering the clipped signal back to 1x must not push it over the ceiling."""
+    y = Chain({"tp": {"type": "softclip_os"}}).process(_sig(kind), FS)
+    assert np.all(np.isfinite(y))
+    if kind != "silence":
+        assert true_peak_db(y) <= CEIL + TOL
+        assert true_peak_ref_db(y) <= CEIL + 0.05, "continuous-time reference"
+
+
+def test_softclip_gr_readout_is_real_reduction():
+    """Nothing clipped reads 0 dB (it used to read several dB near zero crossings), and a steady
+    over reads what the stage takes off its peak."""
+    t = np.arange(FS) / FS
+    bypass = {"input_gain_db": 0.0, "headroom_db": -60.0, "tp": {"type": "softclip_os"}}   # stage 1 idle
+    for hz, lvl, want in ((5000.3, 0.5, 0.0), (200.0, 10 ** (5.4 / 20), 6.0)):
+        tone = np.stack([np.sin(2 * np.pi * hz * t), np.sin(2 * np.pi * 1.4 * hz * t)], 1) * lvl
+        ctx = Chain(bypass).process(tone, FS, return_ctx=True)[1]
+        assert ctx.sig["gr"].max() < 1e-9
+        assert abs(ctx.sig["tp_gr"][2000:-2000].max() - want) < 0.5
+
+
 def test_tp_interpolator_is_flat():
     """Passband ripple is detector error: it must be far smaller than the TP stage's 0.05 dB guard."""
     from scipy import signal

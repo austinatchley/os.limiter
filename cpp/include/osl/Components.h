@@ -479,60 +479,6 @@ struct HardClipTP : NoTP {
     }
 };
 
-// 4x oversampled tanh soft-knee clip in the audio path: resample_poly up, shape, resample_poly
-// down (both scipy default filters), streamed. Latency 2 * 10 samples. Can exceed the ceiling:
-// comparison baseline. Mirrors oslimiter/components.py SoftClipOSTP.
-struct SoftClipOSTP {
-    static constexpr int L = PolyUpsampler::kLookahead;
-    PolyUpsampler up; std::vector<double> hd;                  // down filter, resamplePolyFir(1, os)
-    std::array<std::vector<double>, 2> u; int upos = 0, ulen = 1;   // shaped upsampled ring, newest at upos
-    std::array<std::vector<double>, 2> yd; int ypos = 0;      // y delayed 2L (for the GR readout)
-    double kneeDb = 0.3, guardDb = 0.05;
-    void prepare(double, int, double, const SlotConfig& c) {
-        up.prepare(static_cast<int>(c.get("os", 4)));
-        hd = resamplePolyFir(1, up.os);
-        ulen = static_cast<int>(hd.size()) + up.os - 1;
-        for (auto& v : u) v.assign(static_cast<size_t>(ulen), 0.0);
-        for (auto& v : yd) v.assign(2 * L + 1, 0.0);
-        configure(0, 0, c); reset();
-    }
-    void configure(double, double, const SlotConfig& c) { kneeDb = c.get("knee_db", 0.3); guardDb = c.get("guard_db", 0.05); }
-    void reset() {
-        up.reset(); upos = ypos = 0;
-        for (auto& v : u) std::fill(v.begin(), v.end(), 0.0);
-        for (auto& v : yd) std::fill(v.begin(), v.end(), 0.0);
-    }
-    int latency() const { return 2 * L; }
-    double process(double& l, double& r, double ceilingDb) {
-        const double k = std::pow(10.0, (ceilingDb - kneeDb) / 20), c = std::pow(10.0, (ceilingDb - guardDb) / 20);
-        up.push(l, r);
-        // shaped up(n - L): os new samples, oldest phase first so the newest lands at upos
-        for (int p = 0; p < up.os; ++p) {
-            upos = (upos + ulen - 1) % ulen;
-            for (int ch = 0; ch < 2; ++ch) {
-                double v = up.phase(ch, p), a = std::abs(v);
-                double s = a > k ? k + (c - k) * std::tanh((a - k) / (c - k)) : a;
-                u[(size_t)ch][(size_t)upos] = v > 0 ? s : (v < 0 ? -s : 0.0);
-            }
-        }
-        // down: out(n - 2L) = sum_m hd[m] * u[os*(n-2L) + 10*os - m]; that index is phase 0 of the
-        // newest up block, i.e. offset os-1 from the newest ring entry
-        double o[2];
-        for (int ch = 0; ch < 2; ++ch) {
-            double s = 0; const auto& uu = u[(size_t)ch];
-            for (size_t m = 0; m < hd.size(); ++m) s += hd[m] * uu[(size_t)((upos + up.os - 1 + (int)m) % ulen)];
-            o[ch] = s;
-        }
-        // |y(n - 2L)| for the gain-reduction readout
-        ypos = (ypos + 1) % (2 * L + 1);
-        yd[0][(size_t)ypos] = l; yd[1][(size_t)ypos] = r;
-        int rd = (ypos + 1) % (2 * L + 1);
-        double yin = std::max({std::abs(yd[0][(size_t)rd]), std::abs(yd[1][(size_t)rd]), 1e-12});
-        l = o[0]; r = o[1];
-        return std::max(0.0, 20 * std::log10(yin / std::max({std::abs(o[0]), std::abs(o[1]), 1e-12})));
-    }
-};
-
 struct LookaheadHannTP {
     // Causal polyphase TP detector -> sliding min (La) -> Hann FIR (La); audio delayed D+La-1.
     static constexpr int P = tpfir::kTaps / tpfir::kOS;
@@ -604,6 +550,67 @@ struct LookaheadHannTP {
         audio.process(l, r);
         l *= g; r *= g;
         return -20 * std::log10(g);
+    }
+};
+
+// Oversampled C2 tanh soft-knee clip in the audio path, then LookaheadHannTP. Filtering the clipped
+// signal back to 1x rebuilds overshoot (issue #25), so the second stage holds the ceiling.
+// up(n) = resample_poly(y, os, 1) at L = 10 samples; down = resample_poly(., 1, os), 10 more.
+// Mirrors oslimiter/components.py SoftClipOSTP.
+struct SoftClipOSTP {
+    static constexpr int L = PolyUpsampler::kLookahead;
+    PolyUpsampler up; std::vector<double> hd;                  // down filter, resamplePolyFir(1, os)
+    std::array<std::vector<double>, 2> u; int upos = 0, ulen = 1;   // shaped upsampled ring, newest at upos
+    std::vector<double> clipGr; int gpos = 0;                  // clip GR, delayed to output time
+    LookaheadHannTP bound;
+    double kneeDb = 0.3, guardDb = 0.05;
+    void prepare(double fs, int maxBlock, double ch, const SlotConfig& c) {
+        bound.prepare(fs, maxBlock, ch, c);
+        up.prepare(static_cast<int>(c.get("os", 4)));
+        hd = resamplePolyFir(1, up.os);
+        ulen = static_cast<int>(hd.size()) + up.os - 1;
+        for (auto& v : u) v.assign(static_cast<size_t>(ulen), 0.0);
+        clipGr.assign(static_cast<size_t>(L + bound.latency() + 1), 0.0);
+        configure(fs, ch, c); reset();
+    }
+    void configure(double fs, double ch, const SlotConfig& c) {
+        kneeDb = c.get("knee_db", 0.3); guardDb = c.get("guard_db", 0.05); bound.configure(fs, ch, c);
+    }
+    void reset() {
+        up.reset(); bound.reset(); upos = gpos = 0;
+        for (auto& v : u) std::fill(v.begin(), v.end(), 0.0);
+        std::fill(clipGr.begin(), clipGr.end(), 0.0);
+    }
+    int latency() const { return 2 * L + bound.latency(); }
+    double process(double& l, double& r, double ceilingDb) {
+        const double k = std::pow(10.0, (ceilingDb - kneeDb) / 20), c = std::pow(10.0, (ceilingDb - guardDb) / 20);
+        up.push(l, r);
+        // shaped up(n - L): os new samples, oldest phase first so the newest lands at upos
+        double pkIn = 1e-12, pkOut = 1e-12;
+        for (int p = 0; p < up.os; ++p) {
+            upos = (upos + ulen - 1) % ulen;
+            for (int ch = 0; ch < 2; ++ch) {
+                double v = up.phase(ch, p), a = std::abs(v);
+                double s = a > k ? k + (c - k) * std::tanh((a - k) / (c - k)) : a;
+                pkIn = std::max(pkIn, a); pkOut = std::max(pkOut, s);
+                u[(size_t)ch][(size_t)upos] = v > 0 ? s : (v < 0 ? -s : 0.0);
+            }
+        }
+        // down: out(n - 2L) = sum_m hd[m] * u[os*(n-2L) + 10*os - m]; that index is phase 0 of the
+        // newest up block, i.e. offset os-1 from the newest ring entry
+        double o[2];
+        for (int ch = 0; ch < 2; ++ch) {
+            double s = 0; const auto& uu = u[(size_t)ch];
+            for (size_t m = 0; m < hd.size(); ++m) s += hd[m] * uu[(size_t)((upos + up.os - 1 + (int)m) % ulen)];
+            o[ch] = s;
+        }
+        l = o[0]; r = o[1];
+        const double boundGr = bound.process(l, r, ceilingDb);
+        // GR readout: what the clip took off the oversampled peak, plus the second stage. (Comparing
+        // |in| with |out| sample by sample reads high wherever the filters move a zero crossing.)
+        clipGr[(size_t)gpos] = pkIn > pkOut ? 20 * std::log10(pkIn / pkOut) : 0.0;
+        gpos = (gpos + 1) % static_cast<int>(clipGr.size());
+        return clipGr[(size_t)gpos] + boundGr;
     }
 };
 
