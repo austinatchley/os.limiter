@@ -24,7 +24,8 @@ static int check(const std::string& dir, double tol) {
     const double fs = man["fs"].num, scale = man["gr_scale"].num;
     int fails = 0, checked = 0;
     for (auto& [name, c] : man["cases"].obj) {
-        auto path = [&](const char* f) { return dir + "/" + name + "/" + f; };
+        const std::string caseDir = dir + "/" + name + "/";   // (a lambda can't capture a structured binding in C++17)
+        auto path = [&caseDir](const char* f) { return caseDir + f; };
         Stereo x = load(path("x.flac").c_str()), y = load(path("y.flac").c_str());
         Stereo g = load(path("gr.flac").c_str()), t = load(path("tpgr.flac").c_str());
         Traces tr;
