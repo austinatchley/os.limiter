@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
         std::cout << table << "\n";
         std::ofstream md(out + "/shootout.md");
         md << "Matched to " << pyNum(target) << " LUFS-I. *_est metrics are black-box estimates from input/output.\n\n" << table;
-        std::printf("\nrenders: %s/renders  (open listening/blind_test.html and pick that folder)\n", out.c_str());
+        std::printf("\nrenders: %s/renders\nlisten:  listening/listen.py \"%s\"\n", out.c_str(), out.c_str());
     } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
     return 0;
 }

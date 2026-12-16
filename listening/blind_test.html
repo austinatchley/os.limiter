@@ -22,31 +22,44 @@
   input[type=range] { width:140px; accent-color:var(--acc); }
   .kbd { font-family:ui-monospace, monospace; background:#2a2e36; border-radius:4px; padding:1px 5px; }
   #status { color:var(--acc); }
+  [hidden] { display:none !important; }
+  .slot { display:flex; flex-direction:column; gap:6px; align-items:stretch; }
+  button.fav.sel { background:#2f8f4e; border-color:#2f8f4e; }
+  button.rej.sel { background:#a33a3a; border-color:#a33a3a; }
+  textarea { width:100%; font:inherit; color:var(--fg); background:#2a2e36; border:1px solid #3a3f49; border-radius:6px; padding:6px 10px; }
+  #note { white-space:pre-wrap; }
 </style>
 </head>
 <body>
 <header>
   <h1>Blind listening test</h1>
-  <label>Renders folder <input type="file" id="folder" webkitdirectory directory multiple></label>
-  <select id="mode"><option value="rate">Rate (MUSHRA-style)</option><option value="abx">ABX</option></select>
-  <span id="status" class="muted">Pick bench_out/renders (one sub-folder per variant, same file names inside).</span>
+  <select id="set" hidden></select>
+  <label id="pick" hidden>Renders folder <input type="file" id="folder" webkitdirectory directory multiple></label>
+  <select id="mode"><option value="quick">Quick: pick favourites</option><option value="rate">Rate (MUSHRA-style)</option><option value="abx">ABX</option></select>
+  <label title="Off: hear each version at its own level, as it would play"><input type="checkbox" id="match" checked> Match loudness</label>
+  <span id="status" class="muted"></span>
 </header>
 <main>
-  <div class="panel muted" id="help">
-    <b>How it works.</b> Each sub-folder is a variant (a preset, Pro-L 2, the loudness-matched
+  <div class="panel" id="note" hidden></div>
+  <div id="app"></div>
+  <details class="panel muted" id="help">
+    <summary>How it works</summary> Each sub-folder is a variant (a preset, Pro-L 2, the loudness-matched
     <i>_reference</i>...). Files with the same name across folders are one trial. Variants are shuffled
-    behind letters and loudness-matched (integrated LUFS) so you judge sound, not level.
+    behind letters and loudness-matched (integrated LUFS) so you judge sound, not level
+    (untick <i>Match loudness</i> to hear each at its own level).
+    In Quick mode, pick one favourite per trial and reject any that sound wrong.
     All variants play in sync; switching is instant and keeps position.
     Keys: <span class="kbd">1-9</span> switch, <span class="kbd">space</span> play/stop,
     <span class="kbd">←/→</span> previous/next trial. Output is attenuated 6 dB for headroom; set your
     monitor level once and leave it.
-  </div>
-  <div id="app"></div>
+  </details>
 </main>
 <script>
 const CRITERIA = ["Overall", "Punch / transients", "Low-end integrity", "Stereo image", "Cleanliness (100 = no distortion)"];
 const ctx = new (window.AudioContext || window.webkitAudioContext)();
 let variants = [], trials = [], ti = 0, playing = null, current = 0, results = {}, abxLog = [];
+let picks = {}, revealed = false, setId = null, loads = 0;   // setId: the set on listen.py's server, null with a picked folder
+const esc = (v) => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $ = (s) => document.querySelector(s);
 
 // Group audio files by variant folder. Accepts a renders folder or a run folder that contains one
@@ -69,30 +82,82 @@ function groupFiles(all) {
   return { variants, names, byVar };
 }
 
+function begin(names, files, saved) {       // files[variant][trial]: a File, or the same shape over HTTP
+  trials = names.map((n, i) => ({ name: n, files: files.map(f => f[i]), order: shuffle(variants.map((_, v) => v)) }));
+  restore(saved);
+  ti = 0; return loadTrial();
+}
+function clear() { stop(); results = {}; abxLog = []; picks = {}; revealed = false; variants = []; trials = []; $("#app").innerHTML = ""; $("#note").hidden = true; }
+
 $("#folder").addEventListener("change", async (e) => {
   const all = [...e.target.files], picked = all.length ? all[0].webkitRelativePath.split("/")[0] : "";
   const r = groupFiles(all);
-  stop(); results = {}; abxLog = []; $("#app").innerHTML = "";
-  variants = r.variants; trials = [];
+  clear();
   if (r.error) { $("#status").textContent = `Can't use "${picked}": ${r.error}`; e.target.value = ""; return; }
-  trials = r.names.map(n => ({ name: n, files: variants.map(v => r.byVar[v][n]), order: shuffle(variants.map((_, i) => i)) }));
-  restore();
-  $("#status").textContent = `${variants.length} variants x ${trials.length} trials. Decoding first trial...`;
-  ti = 0; await loadTrial();
+  variants = r.variants;
+  await begin(r.names, variants.map(v => r.names.map(n => r.byVar[v][n])));
 });
 
-// Ratings are kept in the browser, so a reload or picking the same folder again resumes the session.
-const storeKey = () => "blind_test:" + JSON.stringify([variants, trials.map(t => [t.name, t.files.map(f => [f.size, f.lastModified])])]);
-function save() {
-  try { localStorage.setItem(storeKey(), JSON.stringify({ results, abxLog, orders: trials.map(t => t.order) })); } catch (e) { /* storage unavailable */ }
+// ---- served by listen.py: list the sets, newest first
+async function getJson(url) { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+async function openSet(id) {
+  await flush();
+  clear(); setId = id;
+  const mine = ++loads, q = "set=" + encodeURIComponent(id);
+  $("#status").textContent = "Loading...";
+  const d = await getJson("/api/set?" + q);
+  if (mine !== loads) return;
+  variants = d.variants; $("#note").textContent = d.note; $("#note").hidden = !d.note;
+  await begin(d.names, d.files.map((row, v) => row.map(([size, lastModified], i) => ({ size, lastModified, arrayBuffer: async () => {
+    const r = await fetch(`/audio?${q}&v=${encodeURIComponent(d.variants[v])}&n=${encodeURIComponent(d.names[i])}`);
+    if (!r.ok) throw new Error(`can't load ${d.names[i]}`);
+    return r.arrayBuffer();
+  } }))), d.results);
 }
-function restore() {
+async function init() {
+  if (location.protocol === "file:") { $("#pick").hidden = false; $("#status").textContent = "Pick a renders folder, or run listening/listen.py to skip this step."; return; }
+  const sets = await getJson("/api/sets");
+  if (!sets.length) { $("#status").textContent = "No renders found yet. Make some, then reload this page."; return; }
+  $("#set").innerHTML = sets.map(s => `<option value="${esc(s.id)}">${esc(s.title)} (${s.variants} versions, ${s.trials} songs)${s.answered ? " - has answers" : ""}</option>`).join("");
+  $("#set").hidden = false;
+  $("#set").onchange = (e) => { e.target.blur(); openSet(e.target.value).catch(fail); };
+  await openSet(sets[0].id);
+}
+function fail(e) { $("#status").textContent = `Something went wrong: ${e.message}. Is listen.py still running?`; }
+
+// Answers are kept (by listen.py next to the renders, else in the browser), so a reload resumes the session.
+const storeKey = () => "blind_test:" + JSON.stringify([variants, trials.map(t => [t.name, t.files.map(f => [f.size, f.lastModified])])]);
+function state() {
+  const named = (o, f) => Object.fromEntries(trials.filter(t => o[t.name]).map(t => [t.name, f(o[t.name])]));
+  return { key: storeKey(), updated: new Date().toISOString(), revealed, criteria: CRITERIA,
+    summary: {      // the same answers with version names instead of indices, for reading
+      picks: named(picks, p => ({ favourite: variants[p.fav] ?? null, rejected: p.rej.map(i => variants[i]), notes: p.notes })),
+      ratings: named(results, r => Object.fromEntries(Object.entries(r).map(([v, x]) => [variants[v], x]))), abx: abxLog },
+    results, abxLog, picks, orders: trials.map(t => t.order) };
+}
+let saveTimer = null, saving = Promise.resolve();
+function save() {
+  if (setId === null) { try { localStorage.setItem(storeKey(), JSON.stringify(state())); } catch (e) { /* storage unavailable */ } return; }
+  clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300);
+}
+function flush() {
+  if (saveTimer === null) return saving;
+  clearTimeout(saveTimer); saveTimer = null;
+  const url = "/api/results?set=" + encodeURIComponent(setId), body = JSON.stringify(state());
+  saving = saving.then(() => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: body.length < 60000 }))
+    .then(r => { if (!r.ok) throw new Error("answers not saved"); $("#status").textContent = "Saved"; }).catch(fail);
+  return saving;
+}
+addEventListener("pagehide", () => { flush(); });
+function restore(d) {
   try {
-    const d = JSON.parse(localStorage.getItem(storeKey()));
-    if (d) { results = d.results; abxLog = d.abxLog; trials.forEach((t, i) => t.order = d.orders[i]); }
-  } catch (e) { /* storage unavailable */ }
+    if (setId === null) d = JSON.parse(localStorage.getItem(storeKey()));
+    if (!d || (setId !== null && d.key !== storeKey())) return;
+    results = d.results; abxLog = d.abxLog; picks = d.picks || {}; revealed = !!d.revealed; trials.forEach((t, i) => t.order = d.orders[i]);
+  } catch (e) { /* nothing usable stored */ }
 }
 function ratedCount(t) { return Object.keys(results[t.name] || {}).length; }
+function quickProgress() { return `${trials.filter(t => picks[t.name]?.fav != null).length}/${trials.length} favourites picked`; }
 function progress() { return trials.map(t => `${t.name}: ${ratedCount(t)}/${variants.length} rated`).join(" · "); }
 
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -128,20 +193,25 @@ function lufs(buf) {
 }
 
 async function loadTrial() {
+  const was = !!playing, mine = ++loads;
   stop();
   const t = trials[ti];
   if (!t.buffers) {
-    t.buffers = await Promise.all(t.files.map(decode));
-    const r = t.buffers.map(lufs), ref = Math.min(...r);
-    t.match = r.map(x => 10 ** ((ref - x) / 20));
-    if ($("#mode").value === "abx") t.abx = { a: 0, b: 1, x: Math.random() < 0.5 ? 0 : 1, guesses: [] };
+    $("#status").textContent = `Loading ${t.name}...`;
+    const b = await Promise.all(t.files.map(decode));
+    const r = b.map(lufs), ref = Math.min(...r);
+    if (mine !== loads) return;               // another trial or set was opened meanwhile
+    trials.forEach(o => { if (o !== t) delete o.buffers; });   // decoded audio is large: keep one trial
+    t.buffers = b; t.lufs = r; t.match = r.map(x => 10 ** ((ref - x) / 20));
   }
-  current = 0; render();
-  $("#status").textContent = `Trial ${ti + 1}/${trials.length}`;
+  t.abx ||= { a: 0, b: 1, x: Math.random() < 0.5 ? 0 : 1, guesses: [] };
+  current = 0; $("#status").textContent = ""; render();
+  if (was) play();
 }
 
 function play() {
-  stop();
+  if (!trials[ti]?.buffers) return;
+  stop(); ctx.resume();
   const t = trials[ti], start = ctx.currentTime + 0.05;
   playing = t.buffers.map((b, i) => {
     const src = ctx.createBufferSource(), g = ctx.createGain();
@@ -157,7 +227,7 @@ function select(k) {
   current = k;
   if (playing) {
     const t = trials[ti], idx = slotToIndex(k), now = ctx.currentTime;
-    playing.forEach(p => { p.g.gain.cancelScheduledValues(now); p.g.gain.setTargetAtTime(p.i === idx ? 0.5 * t.match[p.i] : 0, now, 0.004); });
+    playing.forEach(p => { p.g.gain.cancelScheduledValues(now); p.g.gain.setTargetAtTime(p.i === idx ? 0.5 * ($("#match").checked ? t.match[p.i] : 1) : 0, now, 0.004); });
   }
   document.querySelectorAll("[data-slot]").forEach(b => b.classList.toggle("sel", +b.dataset.slot === k));
 }
@@ -168,21 +238,31 @@ function slotToIndex(k) {
 }
 
 function render() {
-  const t = trials[ti], app = $("#app"), abx = $("#mode").value === "abx";
+  const t = trials[ti], app = $("#app"), abx = $("#mode").value === "abx", quick = $("#mode").value === "quick";
   const letters = abx ? ["A", "B", "X"] : t.order.map((_, k) => String.fromCharCode(65 + k));
-  let h = `<div class="panel"><div class="row"><b>${t.name}</b>
+  let h = `<div class="panel"><div class="row"><b>${esc(t.name)}</b>
      <button id="prev">&larr;</button><button id="play">Play / Stop</button><button id="next">&rarr;</button>
      <span class="muted">trial ${ti + 1} of ${trials.length}</span></div><div class="row">`;
-  letters.forEach((L, k) => h += `<button class="big" data-slot="${k}">${L}</button>`);
-  h += `</div></div>`;
+  letters.forEach((L, k) => {
+    const v = t.order[k], p = picks[t.name];
+    h += `<div class="slot"><button class="big" data-slot="${k}">${L}</button>`;
+    if (quick) h += `<button class="fav ${p?.fav === v ? "sel" : ""}" data-fav="${v}">Favourite</button>
+      <button class="rej ${p?.rej.includes(v) ? "sel" : ""}" data-rej="${v}">Reject</button>`;
+    if (revealed && !abx) h += `<span class="muted">${esc(variants[v])}<br>${t.lufs[v].toFixed(1)} LUFS</span>`;
+    h += `</div>`;
+  });
+  h += `</div>`;
+  if (quick) h += `<textarea id="notes" rows="2" placeholder="Notes (optional), e.g. B loses the snare"></textarea>
+    <div class="row"><button id="reveal">${revealed ? "Hide names" : "Reveal names"}</button><span class="muted">${quickProgress()}</span></div>`;
+  h += `</div>`;
   if (abx) {
     h += `<div class="panel"><div class="row">Compare
-      <select id="va">${variants.map((v, i) => `<option ${i === t.abx.a ? "selected" : ""} value="${i}">${v}</option>`).join("")}</select> vs
-      <select id="vb">${variants.map((v, i) => `<option ${i === t.abx.b ? "selected" : ""} value="${i}">${v}</option>`).join("")}</select>
+      <select id="va">${variants.map((v, i) => `<option ${i === t.abx.a ? "selected" : ""} value="${i}">${esc(v)}</option>`).join("")}</select> vs
+      <select id="vb">${variants.map((v, i) => `<option ${i === t.abx.b ? "selected" : ""} value="${i}">${esc(v)}</option>`).join("")}</select>
       (ABX hides only X; pick the two variants you want to prove you can tell apart)</div>
       <div class="row">X is: <button id="gA">A</button><button id="gB">B</button>
       <span class="muted" id="abxScore">${abxSummary(t)}</span></div></div>`;
-  } else {
+  } else if (!quick) {
     h += `<div class="panel"><table><tr><th></th>${CRITERIA.map(c => `<th>${c}</th>`).join("")}</tr>`;
     letters.forEach((L, k) => {
       const vi = t.order[k];
@@ -199,8 +279,8 @@ function render() {
   app.innerHTML = h;
   document.querySelectorAll("[data-slot]").forEach(b => b.onclick = () => select(+b.dataset.slot));
   $("#play").onclick = () => playing ? stop() : play();
-  $("#prev").onclick = () => { if (ti > 0) { ti--; loadTrial(); } };
-  $("#next").onclick = () => { if (ti < trials.length - 1) { ti++; loadTrial(); } };
+  $("#prev").onclick = () => go(-1);
+  $("#next").onclick = () => go(1);
   document.querySelectorAll("input[type=range]").forEach(r => r.oninput = () => {
     ((results[t.name] ||= {})[r.dataset.v] ||= [50, 50, 50, 50, 50])[r.dataset.c] = +r.value;
     save(); $("#progress").textContent = progress();
@@ -209,6 +289,22 @@ function render() {
     $("#va").onchange = (e) => { t.abx.a = +e.target.value; newX(t); };
     $("#vb").onchange = (e) => { t.abx.b = +e.target.value; newX(t); };
     $("#gA").onclick = () => guess(t, 0); $("#gB").onclick = () => guess(t, 1);
+  } else if (quick) {
+    const p = () => (picks[t.name] ||= { fav: null, rej: [], notes: "" });
+    document.querySelectorAll("[data-fav]").forEach(b => b.onclick = () => {
+      const v = +b.dataset.fav, q = p(); q.fav = q.fav === v ? null : v; q.rej = q.rej.filter(x => x !== v); save(); render();
+    });
+    document.querySelectorAll("[data-rej]").forEach(b => b.onclick = () => {
+      const v = +b.dataset.rej, q = p();
+      if (q.rej.includes(v)) q.rej = q.rej.filter(x => x !== v); else { q.rej.push(v); if (q.fav === v) q.fav = null; }
+      save(); render();
+    });
+    $("#notes").value = picks[t.name]?.notes || "";
+    $("#notes").oninput = (e) => { p().notes = e.target.value; save(); };
+    $("#reveal").onclick = () => {
+      if (!revealed && trials.some(o => picks[o.name]?.fav == null) && !confirm(`${quickProgress()}. Revealing ends the blind test. Reveal anyway?`)) return;
+      revealed = !revealed; save(); render();
+    };
   } else $("#export").onclick = exportCsv;
   select(current);
 }
@@ -245,15 +341,18 @@ function exportCsv() {
   a.href = URL.createObjectURL(blob); a.download = `listening_${new Date().toISOString().slice(0, 16)}.csv`; a.click();
 }
 
-$("#mode").onchange = () => { trials.forEach(t => delete t.buffers); if (trials.length) loadTrial(); };
+$("#match").onchange = (e) => { e.target.blur(); if (trials[ti]?.buffers) select(current); };
+function go(d) { if (trials[ti + d]) { ti += d; loadTrial().catch(fail); } }
+$("#mode").onchange = (e) => { e.target.blur(); if (trials[ti]?.buffers) { current = 0; render(); } };
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "SELECT" || !trials.length) return;
-  if (e.key === " ") { e.preventDefault(); playing ? stop() : play(); }
+  if (["SELECT", "TEXTAREA"].includes(e.target.tagName) || !trials.length) return;
+  if (e.key === " ") { e.preventDefault(); e.target.blur?.(); playing ? stop() : play(); }
   else if (/^[1-9]$/.test(e.key)) select(Math.min(+e.key - 1, document.querySelectorAll("[data-slot]").length - 1));
   else if (e.target.type === "range") return;
-  else if (e.key === "ArrowRight" && ti < trials.length - 1) { ti++; loadTrial(); }
-  else if (e.key === "ArrowLeft" && ti > 0) { ti--; loadTrial(); }
+  else if (e.key === "ArrowRight") go(1);
+  else if (e.key === "ArrowLeft") go(-1);
 });
+init().catch(fail);
 </script>
 </body>
 </html>

@@ -216,7 +216,7 @@ def main():
     with open(os.path.join(a.out, "shootout.md"), "w") as f:
         f.write(f"Matched to {a.target} LUFS-I. *_est metrics are black-box estimates from input/output.\n\n")
         f.write(agg.round(2).to_markdown())
-    print(f"\nrenders: {os.path.join(a.out, 'renders')}  (open listening/blind_test.html and pick that folder)")
+    print(f"\nrenders: {os.path.join(a.out, 'renders')}\nlisten:  listening/listen.py \"{a.out}\"")
 
 
 if __name__ == "__main__":
