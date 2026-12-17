@@ -13,8 +13,10 @@ static const juce::StringArray kSmoother{"Cascade 3 (C2)", "Cascade 2 (C1)", "Sm
 static const char* kSmootherIds[] = {"cascade", "cascade", "smoothstep", "slew_jerk"};
 static const juce::StringArray kRelease{"One-pole", "Dual", "Crest"};
 static const char* kReleaseIds[] = {"one_pole", "dual", "crest"};
-static const juce::StringArray kWindow{"LF tracked", "None", "Fixed"};
-static const char* kWindowIds[] = {"lf_tracked", "none", "fixed"};
+// "LF + LF path" (issue #21) is lf_tracked with window.lf_path=1. Appended last so saved sessions keep
+// their index.
+static const juce::StringArray kWindow{"LF tracked", "None", "Fixed", "LF + LF path"};
+static const char* kWindowIds[] = {"lf_tracked", "none", "fixed", "lf_tracked"};
 // Listening options for issue #9. Both change the plugin's latency (reported to the host on rebuild):
 // true_peak adds 10 samples (45 at 48 kHz), softclip_os 20 (55).
 static const juce::StringArray kDetector{"Bass-aware", "True peak"};
@@ -82,7 +84,9 @@ osl::Config OsLimiterProcessor::buildConfig() const {
     c.smoother = {kSmootherIds[sm], {}};
     if (sm <= 1) c.smoother.v["order"] = sm == 0 ? 3 : 2;
     c.release = {kReleaseIds[choice(ids::release)], {}};
-    c.window = {kWindowIds[choice(ids::window)], {}};
+    const int win = choice(ids::window);
+    c.window = {kWindowIds[win], {}};
+    if (win == 3) c.window.v["lf_path"] = 1;
     c.tp = {kTpIds[choice(ids::tp)], {}};
     c.character = apvts.getRawParameterValue(ids::character)->load() / 100.0;
     c.inputGainDb = apvts.getRawParameterValue(ids::gain)->load();

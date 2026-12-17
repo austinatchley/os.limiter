@@ -28,7 +28,8 @@ CASES = [
     (["Dev:_Release=@0.5"], {"release.type": "dual"}),
     (["Dev:_Release=@1"], {"release.type": "crest"}),
     (["Dev:_Smoother=@0.6666667", "Character=80"], {"smoother.type": "smoothstep", "character": "0.8"}),
-    (["Dev:_Window=@0.5"], {"window.type": "none"}),
+    (["Dev:_Window=@0.3333333"], {"window.type": "none"}),                       # 4 choices since #21
+    (["Dev:_Window=@1", "Character=20"], {"window.lf_path": "1", "character": "0.2"}),   # LF tracked + LF path
     (["Dev:_Detector=@1"], {"detector.type": "true_peak"}),                       # 45 samples latency
     (["Dev:_TP_Stage=@1"], {"tp.type": "softclip_os"}),                           # 20
     (["Dev:_Detector=@1", "Dev:_TP_Stage=@1", "Character=70"],

@@ -216,9 +216,13 @@ class NoteWindow(Component):
 @register("window", "lf_tracked")
 class LFTrackedWindow(Component):
     DOC = ("Wavelength-aware: hold >= mult * half-period of the dominant LF (<lp_hz) content, "
-           "clamped [floor, max]; Character morphs from min_ms to that target.")
+           "clamped [floor, max]; Character morphs from min_ms to that target. Optional second path "
+           "(lf_path=1, x42-dpl style): one-pole low-pass at lf_path_hz, linked peak over the chain "
+           "threshold, held lf_path_ms; the hold is the max of both.")
     DEFAULTS = {"lp_hz": 150.0, "mult": 1.15, "floor_ms": 5.0, "max_ms": 20.0,
-                "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0, "sign_start": 0}
+                "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0, "sign_start": 0,
+                "lf_path": 0, "lf_path_hz": 500.0, "lf_path_ms": 16.0}
+    MAX_MS = 50.0   # the C++ engine sizes its hold buffers for this
     CHARACTER = {"amount": (0.25, 0.5, 1.0, "lin")}
 
     def process(self, ctx):
@@ -231,6 +235,16 @@ class LFTrackedWindow(Component):
         a = ms_coef(self.p["glide_ms"], ctx.fs)
         w = signal.lfilter([1 - a], [1, -a], goal, zi=[goal[0] * a])[0]
         _window_apply(ctx, w)
+        if self.p["lf_path"]:
+            # issue #21: a low-passed path with a longer hold, combined with the main path by max
+            # (gain = min), as x42-dpl does. Fully linked.
+            n = ctx.x.shape[0]
+            c = 1 - np.exp(-2 * np.pi * self.p["lf_path_hz"] / ctx.fs)
+            lp = signal.lfilter([c], [1, -(1 - c)], ctx.x, axis=0)
+            req = _db_over(np.abs(lp).max(axis=1), ctx.thr_db)
+            W = max(1, int(min(self.p["lf_path_ms"], self.MAX_MS) * 1e-3 * ctx.fs))
+            lf = K.sliding_max_var(np.ascontiguousarray(req), np.full(n, W, dtype=np.int64))
+            ctx.sig["hold"] = np.maximum(ctx.sig["hold"], lf[None, :])
 
 
 # =============================================================================== releases

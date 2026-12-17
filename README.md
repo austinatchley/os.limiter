@@ -18,7 +18,7 @@ Every `[slot]` holds a swappable component:
 |---|---|
 | detector | ★`bass_aware` (threshold drops when sub dominates), `peak`, `slope_predict`, `true_peak` (4x interpolated; adds 10 samples of latency) |
 | linker | ★`correlation` (AL-1-style thr/min/max/slope), `dual_mono`, `fixed`, `mid_weighted` |
-| window | ★`lf_tracked` (wavelength-aware hold), `fixed`, `note`, `none` |
+| window | ★`lf_tracked` (wavelength-aware hold; opt-in `lf_path=1` adds an x42-dpl-style 500 Hz low-passed path held 16 ms), `fixed`, `note`, `none` |
 | release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
 | smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
 | tp | ★`lookahead_hann`, `none`; plus `softclip_os` (clips at 4x, then `lookahead_hann`) and `hard_clip` (for comparison) |
