@@ -1,19 +1,71 @@
 // osl_analyze: C++ port of oslimiter.analysis.measure. Prints "metric value" lines.
 //   osl_analyze in_gained.wav out.wav --gr gr.wav --tpgr tpgr.wav [--latency N] [--cpu S]
 //              [--onsets i,j,...|none] [--probe name:f:ref ...]
+//   osl_analyze --check fixtures/analysis [--tol 1e-6]
 // gr.wav: stage-1 GR per channel (dB), tpgr.wav: TP-stage GR (dB, mono), aligned with out.wav.
+// --check measures every case in DIR/expected.json (written by `python -m oslimiter.fixtures analysis`)
+// and compares with the Python values stored there: the analysis metrics checked on their own,
+// without Python and without the limiter engine (#8). Exit 1 on any mismatch.
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <sstream>
 
 #include "osl/Analysis.h"
+#include "osl/Json.h"
 #include "osl/Wav.h"
 
 using namespace osl::analysis;
 
 static Stereo load(const char* p) { Stereo s; osl::deinterleave(osl::readAudio(p), s.l, s.r); return s; }
 
+static int check(const std::string& dir, double tol) {
+    const osl::Json man = osl::Json::load(dir + "/expected.json");
+    const double fs = man["fs"].num, scale = man["gr_scale"].num;
+    int fails = 0, checked = 0;
+    for (auto& [name, c] : man["cases"].obj) {
+        const std::string caseDir = dir + "/" + name + "/";   // (a lambda can't capture a structured binding in C++17)
+        auto path = [&caseDir](const char* f) { return caseDir + f; };
+        Stereo x = load(path("x.flac").c_str()), y = load(path("y.flac").c_str());
+        Stereo g = load(path("gr.flac").c_str()), t = load(path("tpgr.flac").c_str());
+        Traces tr;
+        tr.grL = g.l; tr.grR = g.r; tr.tpGr = t.l;
+        for (auto* v : {&tr.grL, &tr.grR, &tr.tpGr}) for (double& s : *v) s *= scale;
+        const osl::Json& a = c["args"];
+        tr.latency = static_cast<int>(a["latency"].num);
+        tr.cpuSeconds = 1.0;
+        std::vector<int64_t> ons;
+        if (a.has("onsets")) for (auto& o : a["onsets"].arr) ons.push_back(static_cast<int64_t>(o.num));
+        std::vector<Probe> probes;
+        if (a.has("probes")) for (auto& [pn, pv] : a["probes"].obj) probes.push_back({pn, pv.arr[0].num, pv.arr[1].num});
+        auto m = measure(x, y, tr, fs, a.has("onsets") ? &ons : nullptr, probes);
+        for (auto& [k, e] : c["expected"].obj) {
+            auto it = m.find(k);
+            ++checked;
+            if (it == m.end()) { std::printf("FAIL %s: %s missing\n", name.c_str(), k.c_str()); ++fails; continue; }
+            const double v = it->second;
+            const bool ok = e.type == osl::Json::Null ? std::isnan(v)
+                                                      : std::abs(v - e.num) <= tol * std::max(1.0, std::abs(e.num));
+            if (!ok) {
+                std::printf("FAIL %s: %s = %.12g, expected %s\n", name.c_str(), k.c_str(), v,
+                            e.type == osl::Json::Null ? "NaN" : e.str.c_str());
+                ++fails;
+            }
+        }
+    }
+    std::printf("%s: %d of %d metric values differ from the stored Python results (tol %g)\n",
+                fails ? "FAILED" : "ok", fails, checked, tol);
+    return fails ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 3 && !std::strcmp(argv[1], "--check")) {
+        try {
+            double tol = 1e-6;
+            if (argc >= 5 && !std::strcmp(argv[3], "--tol")) tol = std::stod(argv[4]);
+            return check(argv[2], tol);
+        } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
+    }
     if (argc < 3) { std::fprintf(stderr, "usage: osl_analyze in.wav out.wav --gr gr.wav --tpgr tpgr.wav [...]\n"); return 1; }
     try {
         Stereo x = load(argv[1]), y = load(argv[2]);

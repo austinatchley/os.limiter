@@ -86,3 +86,6 @@ foreach(run preset_iso ofat)
   set_tests_properties(bench_run_${run} PROPERTIES FIXTURES_SETUP bench_${run})
   set_tests_properties(bench_matches_expected_${run} PROPERTIES FIXTURES_REQUIRED bench_${run})
 endforeach()
+
+# the analysis metrics on stored clips vs stored Python values, without Python or the engine (#8)
+add_test(NAME analysis_matches_expected COMMAND osl_analyze --check ${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/analysis)
