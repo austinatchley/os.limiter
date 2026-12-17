@@ -34,9 +34,9 @@ public:
     }
     void reset() {
         for (int c = 0; c < 2; ++c) { sh_[c].reset(); hp_[c].reset(); }
-        acc_ = 0; n_ = 0; blocks_ = 0; ring_.fill(0); pos_ = 0; resetIntegrated();
+        acc_ = 0; n_ = 0; blocks_ = 0; std::fill(std::begin(ring_), std::end(ring_), 0.0); pos_ = 0; resetIntegrated();
     }
-    void resetIntegrated() { cnt_.fill(0); esum_.fill(0); integrated_ = -100.0; }
+    void resetIntegrated() { std::fill(std::begin(cnt_), std::end(cnt_), 0.0); std::fill(std::begin(esum_), std::end(esum_), 0.0); integrated_ = -100.0; }
 
     void push(double l, double r) {
         double kl = hp_[0].process(sh_[0].process(l)), kr = hp_[1].process(sh_[1].process(r));
@@ -83,8 +83,8 @@ private:
     }
     Biquad sh_[2], hp_[2];
     int blockLen_ = 4800, n_ = 0, pos_ = 0; long blocks_ = 0; double acc_ = 0;
-    std::array<double, kStBlocks> ring_{};
-    std::array<double, kHistBins> cnt_{}, esum_{};
+    double ring_[kStBlocks]{};                 // plain arrays: indexed by int
+    double cnt_[kHistBins]{}, esum_[kHistBins]{};
     double momentary_ = -100, shortTerm_ = -100, integrated_ = -100;
 };
 
@@ -92,7 +92,7 @@ private:
 class TruePeakMeter {
 public:
     static constexpr int P = tpfir::kTaps / tpfir::kOS;
-    void reset() { h_[0].fill(0); h_[1].fill(0); pos_ = 0; held_ = 0; }
+    void reset() { std::fill(&h_[0][0], &h_[0][0] + 2 * P, 0.0); pos_ = 0; held_ = 0; }
     void push(double l, double r) {
         pos_ = (pos_ + P - 1) % P; h_[0][pos_] = l; h_[1][pos_] = r;
         for (int c = 0; c < 2; ++c) {
@@ -107,7 +107,7 @@ public:
     double heldDb() const { return 20 * std::log10(std::max(held_, 1e-10)); }
     void resetHold() { held_ = 0; }
 private:
-    std::array<std::array<double, P>, 2> h_{}; int pos_ = 0; double held_ = 0;
+    double h_[2][P]{}; int pos_ = 0; double held_ = 0;
 };
 
 }  // namespace osl

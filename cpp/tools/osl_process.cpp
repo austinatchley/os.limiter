@@ -31,7 +31,7 @@ int main(int argc, char** argv) {
         }
         std::string in = argv[1], out = argv[2], preset, nullPath, grPath;
         std::vector<std::string> sets;
-        double gain = NAN, ceiling = NAN, character = NAN; int bits = 24;
+        double gain = std::nan(""), ceiling = std::nan(""), character = std::nan(""); int bits = 24;
         for (int i = 3; i < argc; ++i) {
             std::string a = argv[i];
             auto next = [&]() -> std::string { if (i + 1 >= argc) throw std::runtime_error("missing value for " + a); return argv[++i]; };

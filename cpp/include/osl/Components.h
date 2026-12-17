@@ -17,14 +17,21 @@
 
 namespace osl {
 
+using Buf = IVec<double>;   // a block's per-sample buffer, indexed by int position
+struct Buf2 {   // [ch][i]
+    Buf c[2];
+    Buf& operator[](int ch) { return c[ch]; }
+    const Buf& operator[](int ch) const { return c[ch]; }
+};
+
 struct Block {
     int n = 0;
     double thrDb = 0, ceilingDb = 0;
-    std::array<std::vector<double>, 2> x, det, link, hold, env, gr;  // [ch][i]
-    std::vector<double> lambda, windowMs, tpGr;
+    Buf2 x, det, link, hold, env, gr;
+    Buf lambda, windowMs, tpGr;
     void prepare(int maxBlock) {
         for (auto* a : {&x, &det, &link, &hold, &env, &gr})
-            for (auto& v : *a) v.assign(maxBlock, 0.0);
+            for (auto& v : a->c) v.assign(maxBlock, 0.0);
         lambda.assign(maxBlock, 0.0); windowMs.assign(maxBlock, 0.0); tpGr.assign(maxBlock, 0.0);
     }
 };
@@ -232,7 +239,7 @@ struct NoWindow {
     void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
-    void process(Block& b) { for (int ch = 0; ch < 2; ++ch) std::copy_n(b.link[ch].begin(), b.n, b.hold[ch].begin()); }
+    void process(Block& b) { for (int ch = 0; ch < 2; ++ch) std::copy_n(b.link[ch].data(), b.n, b.hold[ch].data()); }
 };
 
 struct FixedWindow {
@@ -404,7 +411,7 @@ struct NoSmoother {
     void configure(double, double, const SlotConfig&) {}
     void reset() {}
     int latency() const { return 0; }
-    void process(Block& b) { for (int ch = 0; ch < 2; ++ch) std::copy_n(b.env[ch].begin(), b.n, b.gr[ch].begin()); }
+    void process(Block& b) { for (int ch = 0; ch < 2; ++ch) std::copy_n(b.env[ch].data(), b.n, b.gr[ch].data()); }
 };
 
 struct CascadeSmoother {
@@ -501,8 +508,8 @@ struct LookaheadHannTP {
     static constexpr int P = tpfir::kTaps / tpfir::kOS;
     double guardDb = 0.05, hfGuardDb = 2.5, aHf = 0, eh = 0, et = 0; int La = 24;
     Biquad hp[2][2];
-    std::vector<double> histL, histR, hann, gminHist; int hpos = 0, gpos = 0;
-    std::vector<double> yDelL, yDelR; int ypos = 0;          // for |y[n-D]| term
+    IVec<double> histL, histR, hann, gminHist; int hpos = 0, gpos = 0;
+    IVec<double> yDelL, yDelR; int ypos = 0;          // for |y[n-D]| term
     SlidingExtreme<false> smin; DelayLine audio; double prevRaw = 0;
     void prepare(double fs, int, double, const SlotConfig& c) {
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);

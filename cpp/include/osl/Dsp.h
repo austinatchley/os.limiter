@@ -27,6 +27,22 @@ struct SlotConfig {
     double get(const std::string& k, double def) const { auto it = v.find(k); return it == v.end() ? def : it->second; }
 };
 
+// std::vector indexed by a signed integer. Sample positions, ring indexes and channels are int or
+// int64_t throughout the engine, so containers take them directly (keeps clang's -Wsign-conversion
+// quiet without a cast at every use). Indexes are never negative.
+template <class T>
+struct IVec {
+    std::vector<T> v;
+    template <class I> T& operator[](I i) { return v[static_cast<size_t>(i)]; }
+    template <class I> const T& operator[](I i) const { return v[static_cast<size_t>(i)]; }
+    template <class I> void assign(I n, T x) { v.assign(static_cast<size_t>(n), x); }
+    template <class I> void resize(I n) { v.resize(static_cast<size_t>(n)); }
+    T* data() { return v.data(); }
+    const T* data() const { return v.data(); }
+    auto begin() { return v.begin(); }
+    auto end() { return v.end(); }
+};
+
 // Monotonic-deque sliding extreme over the last W samples (W may vary per sample, W <= capacity-2).
 // Uses a global sample counter so state carries across blocks. Max if IsMax, else min.
 template <bool IsMax>
@@ -44,7 +60,7 @@ public:
         return val_[head_ % cap_];
     }
 private:
-    std::vector<int64_t> idx_; std::vector<double> val_;
+    IVec<int64_t> idx_; IVec<double> val_;
     int64_t head_ = 0, tail_ = 0, n_ = 0, cap_ = 2;
 };
 
@@ -128,7 +144,7 @@ public:
         pos_ = rd;
     }
 private:
-    std::vector<double> buf_; int d_ = 0, pos_ = 0;
+    IVec<double> buf_; int d_ = 0, pos_ = 0;
 };
 
 }  // namespace osl

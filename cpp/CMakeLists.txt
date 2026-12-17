@@ -25,6 +25,12 @@ if(OSL_RTSAN)
 endif()
 add_library(osl_core INTERFACE)
 target_include_directories(osl_core INTERFACE include)
+# OSL_WERROR_CLANG: the strict set with clang, whose -Wconversion also turns on -Wsign-conversion
+# (#12). Int-indexed engine buffers go through osl::IVec so the engine stays clean under it.
+option(OSL_WERROR_CLANG "Strict warnings as errors (clang, includes -Wsign-conversion)" OFF)
+if(OSL_WERROR_CLANG AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  add_compile_options(-Wall -Wextra -Wconversion -Wshadow -Wdouble-promotion -Werror)
+endif()
 add_executable(osl_render tools/osl_render.cpp)
 target_link_libraries(osl_render osl_core)
 if(NOT MSVC)
