@@ -7,7 +7,6 @@ Bugs found in the engine, the Python reference and the tooling. Each links to it
 | # | Issue | Severity | Changes the sound to fix? |
 |---|---|---|---|
 | [#2](https://github.com/austinatchley/os.limiter/issues/2) | `lf_tracked`: first half-period measured from stream start, not a zero crossing. The fix exists as the opt-in `window.sign_start` (PR #19); making it the default is the owner's call after listening | Low: first ~0.5 s only | Yes, slightly |
-| [#37](https://github.com/austinatchley/os.limiter/issues/37) | At 44.1 kHz the default reaches -0.566 dBTP on the 16x reference (ceiling -0.6): the TP FIR is designed for 48 kHz. `tp.hf_hz` 17000 holds it; making that (or a per-rate FIR) the default is the owner's call | Low: up to 0.034 dB, 9/165 grid points, one mix | Yes, at 44.1 kHz only |
 
 Not bugs, but still open: #8 (what is needed before the Python reference can be retired: owner decisions), #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
 
@@ -19,6 +18,7 @@ Not bugs, but still open: #8 (what is needed before the Python reference can be 
 | [#3](https://github.com/austinatchley/os.limiter/issues/3) | `bench --iso` reported a `drive_db` that was never rendered | The bench now reports the gain the output was rendered with (PR #15) |
 | [#4](https://github.com/austinatchley/os.limiter/issues/4) | Character 100 could not reach -9 LUFS on the EDM mix | Answered: the retuned default reaches -9 LUFS at every Character; a plateau at very high drive is inherent to peak limiting |
 | [#5](https://github.com/austinatchley/os.limiter/issues/5) | Leaderboard order of exact ties depended on numpy's sort | Stable sort (PR #15) |
+| [#37](https://github.com/austinatchley/os.limiter/issues/37) | Default over the ceiling at 44.1 kHz (-0.566 dBTP): the TP FIR is designed for 48 kHz | Below 48 kHz the HF guard's corner is 17 kHz instead of 19 kHz (`tp.hf_hz` 0 = automatic). Worst now -0.607, 0/165 over; 48 kHz and up unchanged. A TP FIR per sample rate is the follow-up |
 | [#25](https://github.com/austinatchley/os.limiter/issues/25) | `softclip_os` over the ceiling at sample peak | The clip is followed by the `lookahead_hann` stage (PR #28); details below |
 
 ## Fixed (details)

@@ -514,9 +514,13 @@ struct LookaheadHannTP {
     void prepare(double fs, int, double, const SlotConfig& c) {
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
         aHf = msCoef(c.get("hf_ms", 2.0), fs);
+        // HF guard corner: hf_hz 0 = automatic, 19 kHz from 48 kHz up and 17 kHz below, where the
+        // 48 kHz-designed TP FIR is flat only to ~18.4 kHz (#37). Matches hf_corner_hz in Python.
+        const double hfSet = c.get("hf_hz", 0.0);
+        const double hfHz = hfSet > 0 ? hfSet : (fs >= 48000 ? 19000.0 : 17000.0);
         for (auto& ch : hp) {
-            ch[0] = Biquad::highpass(c.get("hf_hz", 19000.0), fs, 0.5411961001461969);
-            ch[1] = Biquad::highpass(c.get("hf_hz", 19000.0), fs, 1.3065629648763766);
+            ch[0] = Biquad::highpass(hfHz, fs, 0.5411961001461969);
+            ch[1] = Biquad::highpass(hfHz, fs, 1.3065629648763766);
         }
         La = std::max(2, static_cast<int>(std::lround(c.get("la_ms", 0.5) * 1e-3 * fs)));
         histL.assign(P, 0.0); histR.assign(P, 0.0);

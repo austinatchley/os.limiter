@@ -72,6 +72,8 @@ Across **990 renders** of the default chain, no output sample exceeded the ceili
 | **`tp.hf_hz` 17000** | **-0.607** | **0** | **-0.002 / -0.134 LU** |
 | `hf_hz` scaled by fs / 48000 at every rate | -0.600 at 44.1 kHz, but -0.547 at 88.2 and -0.565 at 96 kHz | | rejected |
 
+**Adopted:** the 17 kHz corner below 48 kHz is now the default (`tp.hf_hz` 0 = automatic: 19 kHz from 48 kHz up). The first table on this page was measured before that change; the 44.1 kHz row is now -0.607 dBTP, 0/165 over. A TP FIR designed per sample rate is still the principled follow-up.
+
 **Oversampling by rate (Python, `experiments/tp_rates.py`, Input 0/12/24 × Character 0/50/100).** Each choice keeps the detector grid at ≥ 176.4 kHz. 2x at 88.2/96 kHz uses a 16-tap FIR: flat to 20 kHz within 0.002 dB, images down at least 78 dB.
 
 | rate | detector | multiply-adds per sample | worst 16x TP | over | loudness vs 4x |

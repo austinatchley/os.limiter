@@ -9,7 +9,7 @@ Purpose: check our design choices against working open-source limiters, and coll
 ## os.limiter in one paragraph
 
 - **Stage 1: zero lookahead.** Sample-peak detector (`bass_aware`: the threshold drops when content under 150 Hz dominates), stereo link, sliding-max hold window (`lf_tracked`: about one bass half-period), one-pole release, then a 3-pole critically damped cascade smoother, so the gain is C² smooth.
-- **Stage 2: true-peak stage, 35 samples total latency at 48 kHz.** A 4x polyphase detector (96-tap equiripple FIR) runs on a sidechain copy only. The required gain then goes through a sliding minimum over La = 0.5 ms and a Hann FIR of the same length, and is applied to the delayed audio. The audio never passes through oversampling filters. An HF-adaptive guard adds margin when there is energy above 19 kHz.
+- **Stage 2: true-peak stage, 35 samples total latency at 48 kHz.** A 4x polyphase detector (96-tap equiripple FIR) runs on a sidechain copy only. The required gain then goes through a sliding minimum over La = 0.5 ms and a Hann FIR of the same length, and is applied to the delayed audio. The audio never passes through oversampling filters. An HF-adaptive guard adds margin when there is energy above 19 kHz (17 kHz below 48 kHz, where the 48 kHz-designed FIR is flat only to 18.4 kHz).
 
 ## Comparison
 
