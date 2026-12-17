@@ -141,15 +141,16 @@ class LookaheadHannRateTP(LookaheadHannTP):
     DOC = "EXPERIMENT (#21): lookahead_hann with the TP detector's oversampling chosen by sample rate."
 
     def gain(self, y, ceiling_db, fs):
-        from oslimiter.components import _rbj_hp
+        from oslimiter.components import _rbj_hp, hf_corner_hz
         from scipy.ndimage import minimum_filter1d
         h, os_, delay = rate_fir(fs)
         n = len(y)
         c = 10 ** ((ceiling_db - self.p["guard_db"]) / 20)
         yp = np.vstack([y, np.zeros((delay + 2, 2))])
         tpc = K.tp_detect_causal(np.ascontiguousarray(yp[:, 0]), np.ascontiguousarray(yp[:, 1]), h, os_, delay)
-        b1, a1 = _rbj_hp(self.p["hf_hz"], fs, 0.5411961001461969)
-        b2, a2 = _rbj_hp(self.p["hf_hz"], fs, 1.3065629648763766)
+        hz = hf_corner_hz(self.p["hf_hz"], fs)
+        b1, a1 = _rbj_hp(hz, fs, 0.5411961001461969)
+        b2, a2 = _rbj_hp(hz, fs, 1.3065629648763766)
         frac = K.hf_fraction(np.ascontiguousarray(yp[:, 0]), np.ascontiguousarray(yp[:, 1]),
                              np.array([b1, b2]), np.array([a1, a2]), ms_coef(self.p["hf_ms"], fs))
         cg = c * 10 ** (-self.p["hf_guard_db"] * np.minimum(1.0, frac) / 20)

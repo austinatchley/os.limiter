@@ -392,12 +392,21 @@ class HardClipTP(Component):
         ctx.sig["tp_gr"] = np.maximum(0, 20 * np.log10(np.maximum(np.abs(y).max(1), 1e-12) / c))
 
 
+def hf_corner_hz(hf_hz, fs):
+    """Corner of the TP stage's HF-adaptive guard. hf_hz 0 = automatic: 19 kHz from 48 kHz up, 17 kHz
+    below. The 4x TP FIR is designed at 48 kHz (flat to 20 kHz), so at 44.1 kHz it is flat only to
+    18.4 kHz and a 19 kHz guard leaves the ceiling short (#37). Any other value is used as given."""
+    if hf_hz > 0:
+        return hf_hz
+    return 19000.0 if fs >= 48000 else 17000.0
+
+
 @register("tp", "lookahead_hann")
 class LookaheadHannTP(Component):
     DOC = ("Strict: causal 4x TP detector (sidechain only, shared 96-tap FIR) -> sliding min over "
            "La -> Hann FIR. Gain is provably <= required at every detected point; audio never "
            "passes through OS filters. Latency = La-1 + 12.")
-    DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 2.5, "hf_hz": 19000.0, "hf_ms": 2.0}
+    DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 2.5, "hf_hz": 0.0, "hf_ms": 2.0}
 
     def process(self, ctx):
         g, self.latency = self.gain(ctx.sig["y"], ctx.ceiling_db, ctx.fs)
@@ -414,8 +423,9 @@ class LookaheadHannTP(Component):
                                  tp_fir(), OS, DELAY)
         # HF-adaptive guard: 4x interpolation is ambiguous near Nyquist, so add margin in
         # proportion to the share of energy above hf_hz (zero for normal program material)
-        b1, a1 = _rbj_hp(self.p["hf_hz"], fs, 0.5411961001461969)
-        b2, a2 = _rbj_hp(self.p["hf_hz"], fs, 1.3065629648763766)
+        hz = hf_corner_hz(self.p["hf_hz"], fs)
+        b1, a1 = _rbj_hp(hz, fs, 0.5411961001461969)
+        b2, a2 = _rbj_hp(hz, fs, 1.3065629648763766)
         frac = K.hf_fraction(np.ascontiguousarray(yp[:, 0]), np.ascontiguousarray(yp[:, 1]),
                              np.array([b1, b2]), np.array([a1, a2]), ms_coef(self.p["hf_ms"], fs))
         cg = c * 10 ** (-self.p["hf_guard_db"] * np.minimum(1.0, frac) / 20)

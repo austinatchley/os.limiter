@@ -1,15 +1,18 @@
 """Issue #1: the plugin's default sound (and its Soft clip OS option) holds the ceiling on the 16x reference meter over the corpus
-grid (every fixture signal x Input 0..24 dB x Character 0/50/100), not only at the bench's drive.
+grid (every fixture signal x Input 0..24 dB x Character 0/50/100), not only at the bench's drive. Also at
+44.1 kHz (issue #37: the TP FIR is designed at 48 kHz, so the HF guard's corner drops to 17 kHz there).
 Renders with the C++ engine (osl_render), which tests/test_parity.py ties to the Python reference.
 Run: python -m pytest tests/test_ceiling_corpus.py -q   (needs cpp/build/osl_render)
 """
 import os
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import soundfile as sf
+from scipy import signal
 
 from oslimiter import corpus as C
 from oslimiter.analysis import true_peak_ref_db
@@ -25,11 +28,14 @@ CEILING_DB = -0.6
 
 
 @pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/osl_render first")
-@pytest.mark.parametrize("tp", ["lookahead_hann", "softclip_os"])      # softclip_os: issue #25
-def test_plugin_holds_ceiling_on_16x(tmp_path, tp):
+@pytest.mark.parametrize("tp,fs", [("lookahead_hann", 48000), ("softclip_os", 48000),   # softclip_os: #25
+                                   ("lookahead_hann", 44100)])                        # 44.1 kHz: #37
+def test_plugin_holds_ceiling_on_16x(tmp_path, tp, fs):
     items = C.normalise(C.load_fixtures(os.path.join(ROOT, "fixtures", "corpus")))
+    r = Fraction(fs, 48000)
     for name, (x, _) in items.items():
-        sf.write(str(tmp_path / f"{name}.wav"), x.astype(np.float32), 48000, subtype="FLOAT")
+        y = x if fs == 48000 else signal.resample_poly(x, r.numerator, r.denominator, axis=0)
+        sf.write(str(tmp_path / f"{name}.wav"), y.astype(np.float32), fs, subtype="FLOAT")
 
     def run(job):
         name, g, ch = job
