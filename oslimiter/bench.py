@@ -167,6 +167,13 @@ def grid_configs(base, grid, character):
     return out
 
 
+def preset_config(base, preset, character, explicit):
+    """A preset's config at `character`. Without an explicit --character the preset's own character
+    (if any) is kept; with one, --character wins, so `--character 0` really runs at Character 0."""
+    cfg = merge_config(merge_config(base, {"character": character}), preset)
+    return merge_config(cfg, {"character": character}) if explicit is not None else cfg
+
+
 def main():
     from . import components  # noqa: F401
     ap = argparse.ArgumentParser()
@@ -174,7 +181,8 @@ def main():
     ap.add_argument("presets", nargs="*")
     ap.add_argument("--grid")
     ap.add_argument("--base", help="base preset json")
-    ap.add_argument("--character", type=str, default="0.5", help="comma list, e.g. 0,0.5,1")
+    ap.add_argument("--character", type=str, default=None,
+                    help="comma list, e.g. 0,0.5,1 (default 0.5). Overrides a preset's own character when given")
     ap.add_argument("--corpus", nargs="*", help="glob(s) of real mixes")
     ap.add_argument("--stems", nargs="*", help="glob(s) of isolated real stems")
     ap.add_argument("--only", help="comma list of substrings to select signals")
@@ -201,7 +209,7 @@ def main():
     base = DEFAULT_CONFIG
     if a.base:
         base = merge_config(base, json.load(open(a.base)))
-    chars = [float(c) for c in a.character.split(",")]
+    chars = [float(c) for c in (a.character or "0.5").split(",")]
     cfgs = []
     for ch in chars:
         tag = f" @c{int(ch * 100)}" if len(chars) > 1 else ""
@@ -210,8 +218,7 @@ def main():
         elif a.mode == "grid":
             cs = grid_configs(base, json.load(open(a.grid)), ch)
         else:
-            cs = [(os.path.splitext(os.path.basename(p))[0],
-                   merge_config(merge_config(base, {"character": ch}), json.load(open(p))))
+            cs = [(os.path.splitext(os.path.basename(p))[0], preset_config(base, json.load(open(p)), ch, a.character))
                   for p in a.presets]
         cfgs += [(lbl + tag, c) for lbl, c in cs]
 
