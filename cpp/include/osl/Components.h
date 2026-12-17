@@ -277,7 +277,7 @@ struct NoteWindow : FixedWindow {
 
 struct LFTrackedWindow {
     Butter4LP lp; SlidingExtreme<true> sm[2];
-    double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5; bool signStart = false;
+    double fs = 48000, mult = 1.15, floorMs = 5, maxMs = 20, minMs = .5, presence = .05, amount = .5; bool signStart = true;
     double aR = 0, aG = 0, lfMs = 1e-12, bbMs = 1e-12, last = 0, half = 10, w = 0; int64_t since = 0; bool first = true;
     static constexpr double kMaxMs = 50.0; int cap = 2;
     // Optional second path (issue #21, x42-dpl style): one-pole low-pass of each channel, linked peak
@@ -293,7 +293,7 @@ struct LFTrackedWindow {
         fs = fs_;
         mult = c.get("mult", 1.15); floorMs = c.get("floor_ms", 5.0); maxMs = c.get("max_ms", 20.0);
         minMs = c.get("min_ms", 0.5); presence = c.get("presence", 0.05);
-        signStart = c.get("sign_start", 0.0) != 0.0;   // issue #2: first half-period from the first sign
+        signStart = c.get("sign_start", 1.0) != 0.0;   // issue #2: first half-period from the first sign (default on)
         amount = c.get("amount", macro3(0.25, 0.5, 1.0, false, ch));
         lp.design(c.get("lp_hz", 150.0), fs);
         maxMs = std::min(maxMs, kMaxMs); minMs = std::min(minMs, kMaxMs);

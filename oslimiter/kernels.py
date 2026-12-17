@@ -44,7 +44,8 @@ def lf_halfperiod(lf, mono, fs, mult, floor_ms, max_ms, presence, sign_start=Fal
     """Zero-crossing half-period tracker on an LF-filtered sidechain.
     Returns target window length in ms per sample (fallback floor_ms when LF is absent).
     sign_start: count the first half-period from the first non-zero sign, so it is measured
-    crossing to crossing instead of from stream start (issue #2; off keeps the original sound)."""
+    crossing to crossing instead of from stream start (issue #2; on by default in lf_tracked,
+    window.sign_start=0 restores the original start-up)."""
     n = lf.shape[0]
     a_r = np.exp(-1.0 / (0.050 * fs))
     out = np.empty(n)
