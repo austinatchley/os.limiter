@@ -117,7 +117,7 @@ The 4x detector reads between-point peaks low by up to 20·log10(cos(π f / 4 fs
 
 ## 6. Main-stage lookahead (gain-path audit): measured, not ported
 
-The main stage has no lookahead. Attack is instant in the release stage, but the order-3 smoother lags by about order × tau (1.3 ms at Character 50), so the onset of each transient is left to the TP stage's 0.5 ms Hann window. `experiments/gain_path.py` adds an opt-in smoother `cascade_lookahead` that advances the smoother's output by `lead_ms`, and compares it with removing the smoother. Equal output loudness, `--iso`. In the punch, gmod and IMD columns, lower is better.
+The main stage has no lookahead. Attack is instant in the release stage, but the order-3 smoother lags by about order × tau (1.3 ms at Character 50), so the onset of each transient is left to the TP stage's 0.5 ms Hann window. `experiments/gain_path.py` adds an opt-in smoother `cascade_lookahead` that advances the smoother's output by `lead_ms`, and compares it with removing the smoother. Equal output loudness, `--iso`. Punch: higher is better. gmod, sub_h3 and IMD: lower is better.
 
 Character 50:
 
@@ -130,4 +130,4 @@ Character 50:
 
 Largest TP-stage gain reduction (dB), Character 50: src_kick 1.79 → 0.37 (1.3 ms) → 0 (2.6 ms); mix_edm 2.17 → 1.51 → 1.14; src_snare 2.37 → 1.77 → 1.47. src_hats stays at 3.1–3.6 dB in every variant: that is the detector's `raise_db` on HF-dominant material (by design), not attack timing. At Character 0 the lookahead only changes kick and bass; every other signal is identical.
 
-**Result.** Lookahead moves transient work from the 0.5 ms TP window back to the main stage. HF gain modulation drops by 4–8 dB and the kick no longer needs the TP stage at all, at no cost in loudness. It does cost about 1.3–2.6 ms of extra latency, and it changes the default sound, so it's for Austin to judge by listening. Removing the smoother is worse on IMD and HF modulation and is rejected.
+**Result.** Lookahead moves transient work from the 0.5 ms TP window back to the main stage. HF gain modulation drops by 4–8 dB and the kick no longer needs the TP stage at all, at no cost in loudness. Punch drops slightly (-0.371 → -0.380 at 2.6 ms), because the gain now starts falling before the transient. It also costs about 1.3–2.6 ms of extra latency, and it changes the default sound, so it's for Austin to judge by listening. Removing the smoother is worse on IMD and HF modulation and is rejected.
