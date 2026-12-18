@@ -88,3 +88,46 @@ Across **990 renders** of the default chain, no output sample exceeded the ceili
 **Result.** 2x at 88.2–192 kHz keeps the margin and cuts the detector's arithmetic six-fold. The detector is most of the TP stage, which is about two thirds of the chain, so at 96 kHz the chain would very roughly double in speed (estimated, not measured). No oversampling at ≥ 176.4 kHz, as libebur128 does, fails at 192 kHz. Not ported tonight: it only helps sessions at ≥ 88.2 kHz, and it needs a second generated FIR table (TESTING.md D, "TP FIR table per sample rate"). That table is also the principled fix for 44.1 kHz: a FIR designed at the session rate, flat to 20 kHz.
 
 **Caveat.** These rates come from resampling the 48 kHz corpus, so there is no content above 24 kHz. Real 96 kHz recordings can have ultrasonic energy, which the 2x FIR would treat differently.
+
+## 5. True-peak overs on pure tones at fs/4 and fs/6 (issue #44): measured, not ported
+
+The 4x detector reads between-point peaks low by up to 20·log10(cos(π f / 4 fs)): 0.17 dB at fs/4 and 0.075 dB at fs/6. The 0.05 dB guard doesn't cover that, so steady sines at those frequencies, at the worst phase, end up to 0.09 dB over the ceiling. Music doesn't trigger it: the corpus grid below has 0 overs at the default. `experiments/issue44.py` compares three fixes (Python; the default row matches the C++ engine exactly).
+
+**Tone grid** (16x true peak of the output, ceiling -0.6 dBTP, 84 tones and phases per rate):
+
+| variant | 44.1 kHz worst / over | 48 kHz worst / over | 96 kHz worst / over |
+|---|---|---|---|
+| default | -0.525 / 12 | -0.508 / 12 | -0.730 / 0 |
+| `tp.guard_db` 0.2 | -0.675 / 0 | -0.658 / 0 | -0.880 / 0 |
+| parabolic interpolation at 4x local maxima | -0.647 / 0 | -0.645 / 0 | -0.731 / 0 |
+| 8x detector (192-tap FIR) | -0.631 / 0 | -0.629 / 0 | -0.730 / 0 |
+
+**Corpus grid** (11 signals × Input 0/6/12/18/24 × Character 0/50/100 = 165 points per rate):
+
+| variant | 48 kHz worst / over | 44.1 kHz worst / over | loudness vs default, mixes mean / worst | null vs default, mixes |
+|---|---|---|---|---|
+| default | -0.626 / 0 | -0.607 / 0 | | |
+| `tp.guard_db` 0.2 | -0.776 / 0 | -0.756 / 0 | -0.026 / -0.067 LU | -39 dB |
+| interpolation | -0.643 / 0 | -0.643 / 0 | -0.000 / -0.001 LU | -68 dB |
+| 8x | -0.645 / 0 | -0.642 / 0 | -0.001 / -0.003 LU | -64 dB |
+
+**Detector cost per input sample, both channels:** 192 multiply-adds for the default and for guard 0.2. Interpolation adds one compare per 4x point and, at local maxima (about two per cycle), roughly 6 flops and a divide. 8x needs 384 multiply-adds.
+
+**Result.** All three fix the tones. Guard 0.2 costs up to 0.07 LU of loudness on every signal, to fix an edge case that music doesn't hit. 8x doubles the detector's cost. Interpolation fixes the tones for almost no CPU, and on music it is effectively inaudible (it nulls against the default to -68 dB). It also lifts the 44.1 kHz corpus margin from -0.607 to -0.643. It is the candidate to port, but it changes the default output slightly, so it's Austin's call. Standalone error of the detectors at 48 kHz, -6 dB sines, worst phase: 4x -0.175 dB at 12 kHz and -0.081 at 8 kHz; interpolation -0.012 and -0.009; 8x -0.047 and -0.025.
+
+## 6. Main-stage lookahead (gain-path audit): measured, rejected
+
+The main stage has no lookahead. Attack is instant in the release stage, but the order-3 smoother lags by about order × tau (1.3 ms at Character 50), so the onset of each transient is left to the TP stage's 0.5 ms Hann window. `experiments/gain_path.py` adds an opt-in smoother `cascade_lookahead` that advances the smoother's output by `lead_ms`, and compares it with removing the smoother. Equal output loudness, `--iso`. Punch: higher is better. gmod, sub_h3 and IMD: lower is better.
+
+Character 50:
+
+| variant | drive | punch | gmod_lf | gmod_hf | sub_h3 | smpte_imd | TP stage active % | worst 16x TP |
+|---|---|---|---|---|---|---|---|---|
+| default | 0 | -0.371 | -26.1 | -40.2 | -50.1 | -61.4 | 2.48 | -0.633 |
+| lookahead = smoother delay (1.3 ms) | 0 | -0.374 | -25.4 | -44.1 | -50.7 | -61.4 | 2.11 | -0.632 |
+| lookahead 2x (2.6 ms) | +0.001 | -0.380 | -25.1 | -48.4 | -52.4 | -61.4 | 2.03 | -0.633 |
+| no smoother (instant attack) | 0 | -0.390 | -25.5 | -39.8 | -49.4 | -59.9 | 2.04 | -0.637 |
+
+Largest TP-stage gain reduction (dB), Character 50: src_kick 1.79 → 0.37 (1.3 ms) → 0 (2.6 ms); mix_edm 2.17 → 1.51 → 1.14; src_snare 2.37 → 1.77 → 1.47. src_hats stays at 3.1–3.6 dB in every variant: that is the detector's `raise_db` on HF-dominant material (by design), not attack timing. At Character 0 the lookahead only changes kick and bass; every other signal is identical.
+
+**Result.** Lookahead moves transient work from the 0.5 ms TP window back to the main stage. HF gain modulation drops by 4–8 dB and the kick no longer needs the TP stage at all, at no cost in loudness. Punch drops slightly (-0.371 → -0.380 at 2.6 ms), because the gain now starts falling before the transient. **Rejected (Austin): a zero-lookahead main stage is the point of the AL-1 strategy**, so the only lookahead stays in the TP stage. The numbers are kept as a measure of how much transient work that stage does by design. Removing the smoother is worse on IMD and HF modulation and is rejected too.
