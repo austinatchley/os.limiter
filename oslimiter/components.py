@@ -220,7 +220,7 @@ class LFTrackedWindow(Component):
            "(lf_path=1, x42-dpl style): one-pole low-pass at lf_path_hz, linked peak over the chain "
            "threshold, held lf_path_ms; the hold is the max of both.")
     DEFAULTS = {"lp_hz": 150.0, "mult": 1.15, "floor_ms": 5.0, "max_ms": 20.0,
-                "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0, "sign_start": 0,
+                "min_ms": 0.5, "presence": 0.05, "glide_ms": 30.0, "sign_start": 1,
                 "lf_path": 0, "lf_path_hz": 500.0, "lf_path_ms": 16.0}
     MAX_MS = 50.0   # the C++ engine sizes its hold buffers for this
     CHARACTER = {"amount": (0.25, 0.5, 1.0, "lin")}

@@ -29,7 +29,7 @@ COMBOS = [
     ["detector.type=true_peak"], ["detector.type=true_peak", "detector.align=false"],
     ["detector.type=true_peak", "detector.os=8", "character=0.2"],
     ["tp.type=softclip_os"], ["tp.type=softclip_os", "tp.os=2", "tp.knee_db=1.0"],
-    ["window.sign_start=1"], ["window.sign_start=1", "detector.type=true_peak"],
+    ["window.sign_start=0"], ["window.sign_start=0", "detector.type=true_peak"],   # pre-#2 behaviour
     ["detector.type=bass_aware", "release.type=one_pole", "smoother.order=3", "window.lf_path=1"],
     ["window.lf_path=1", "window.lf_path_hz=250", "window.lf_path_ms=8", "character=0"],
     ["window.lf_path=1", "detector.type=true_peak", "character=1"],
