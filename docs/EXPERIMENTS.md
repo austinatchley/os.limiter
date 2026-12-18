@@ -115,7 +115,7 @@ The 4x detector reads between-point peaks low by up to 20·log10(cos(π f / 4 fs
 
 **Result.** All three fix the tones. Guard 0.2 costs up to 0.07 LU of loudness on every signal, to fix an edge case that music doesn't hit. 8x doubles the detector's cost. Interpolation fixes the tones for almost no CPU, and on music it is effectively inaudible (it nulls against the default to -68 dB). It also lifts the 44.1 kHz corpus margin from -0.607 to -0.643. It is the candidate to port, but it changes the default output slightly, so it's Austin's call. Standalone error of the detectors at 48 kHz, -6 dB sines, worst phase: 4x -0.175 dB at 12 kHz and -0.081 at 8 kHz; interpolation -0.012 and -0.009; 8x -0.047 and -0.025.
 
-## 6. Main-stage lookahead (gain-path audit): measured, not ported
+## 6. Main-stage lookahead (gain-path audit): measured, rejected
 
 The main stage has no lookahead. Attack is instant in the release stage, but the order-3 smoother lags by about order × tau (1.3 ms at Character 50), so the onset of each transient is left to the TP stage's 0.5 ms Hann window. `experiments/gain_path.py` adds an opt-in smoother `cascade_lookahead` that advances the smoother's output by `lead_ms`, and compares it with removing the smoother. Equal output loudness, `--iso`. Punch: higher is better. gmod, sub_h3 and IMD: lower is better.
 
@@ -130,4 +130,4 @@ Character 50:
 
 Largest TP-stage gain reduction (dB), Character 50: src_kick 1.79 → 0.37 (1.3 ms) → 0 (2.6 ms); mix_edm 2.17 → 1.51 → 1.14; src_snare 2.37 → 1.77 → 1.47. src_hats stays at 3.1–3.6 dB in every variant: that is the detector's `raise_db` on HF-dominant material (by design), not attack timing. At Character 0 the lookahead only changes kick and bass; every other signal is identical.
 
-**Result.** Lookahead moves transient work from the 0.5 ms TP window back to the main stage. HF gain modulation drops by 4–8 dB and the kick no longer needs the TP stage at all, at no cost in loudness. Punch drops slightly (-0.371 → -0.380 at 2.6 ms), because the gain now starts falling before the transient. It also costs about 1.3–2.6 ms of extra latency, and it changes the default sound, so it's for Austin to judge by listening. Removing the smoother is worse on IMD and HF modulation and is rejected.
+**Result.** Lookahead moves transient work from the 0.5 ms TP window back to the main stage. HF gain modulation drops by 4–8 dB and the kick no longer needs the TP stage at all, at no cost in loudness. Punch drops slightly (-0.371 → -0.380 at 2.6 ms), because the gain now starts falling before the transient. **Rejected (Austin): a zero-lookahead main stage is the point of the AL-1 strategy**, so the only lookahead stays in the TP stage. The numbers are kept as a measure of how much transient work that stage does by design. Removing the smoother is worse on IMD and HF modulation and is rejected too.
