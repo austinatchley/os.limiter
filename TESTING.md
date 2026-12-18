@@ -61,6 +61,17 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 
 **Rule: DSP changes land in Python first, then C++.** Parity must stay < −100 dB, so the benchmark results always describe the shipped code.
 
+**Meters against independent references** (`tests/test_meters_reference.py`). Parity only proves the two implementations agree, so the meters everything is judged by are also checked against references that are not ours:
+
+| Check | Pass criterion | Current |
+|---|---|---|
+| Integrated loudness, Python and C++ (plugin meter), vs libebur128 1.2.6: sines 25 Hz–16 kHz, gating sequences, noise, one channel, corpus; 44.1–192 kHz | ≤ 0.01 LU | **0.0000 LU** (pyloudnorm differs from libebur128 by up to 0.047) |
+| Momentary and short-term (C++) vs libebur128 | ≤ 0.01 LU | **0.0000 LU** |
+| 16x TP reference on faded sines (continuous peak = amplitude) | ≤ 0.005 dB | **0.001 dB** |
+| 4x TP meters (Python; C++ = the limiter's detector) on the same sines | under-read ≤ 4x between-point loss + 0.01 dB; over-read ≤ 0.05 dB | worst −0.175 dB at fs/4 (libebur128: −0.197); +0.037 dB |
+
+Not yet run: the official EBU Tech 3341/3342 test files (the EBU site is not reachable from the cloud sessions).
+
 ### A3. L3: Objective benchmark (`oslimiter/bench.py`)
 
 Every combination is run **at equal loudness** (`--iso`: drive is adjusted per signal until LUFS-I matches the baseline). That way, quality is compared at the loudness you'd actually deliver.
