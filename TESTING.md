@@ -69,8 +69,10 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 | Momentary and short-term (C++) vs libebur128 | ≤ 0.01 LU | **0.0000 LU** |
 | 16x TP reference on faded sines (continuous peak = amplitude) | ≤ 0.005 dB | **0.001 dB** |
 | 4x TP meters (Python; C++ = the limiter's detector) on the same sines | under-read ≤ 4x between-point loss + 0.01 dB; over-read ≤ 0.05 dB | worst −0.175 dB at fs/4 (libebur128: −0.197); +0.037 dB |
+| EBU Tech 3341 (V4, 2023) Table 1, cases 1–5 and 9–14: M, S, I, live and file-based, synthesized from the spec | ±0.1 LU (spec) | pass; worst 0.066 LU (libebur128: the same) |
+| EBU Tech 3341 cases 15–23, true peak, at 44.1 / 48 / 96 kHz: C++ 4x, Python 4x, Python 16x | +0.2 / −0.4 dB (spec) | pass; worst −0.195 dB (C++ 4x, case 16). libebur128 fails 21 and 23 at 96 kHz (−0.484), where it drops to 2x |
 
-Not yet run: the official EBU Tech 3341/3342 test files (the EBU site is not reachable from the cloud sessions).
+Not covered: Tech 3341 case 6 (5.0 channels; the meters are stereo), cases 7–8 (authentic programme, distributed only as files), and Tech 3342 (loudness range, which we don't compute). The plugin's momentary and short-term meters update every 10 ms; with the previous 100 ms step, cases 13–14 read short bursts up to 0.45 LU low.
 
 ### A3. L3: Objective benchmark (`oslimiter/bench.py`)
 

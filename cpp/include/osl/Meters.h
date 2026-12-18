@@ -23,37 +23,43 @@ inline void kWeighting(double fs, Biquad& shelf, Biquad& hp) {
 
 class LoudnessMeter {
 public:
-    static constexpr int kStBlocks = 30;                 // 3 s of 100 ms blocks
+    // Energy is accumulated in 10 ms sub-blocks, so momentary (400 ms) and short-term (3 s) slide in
+    // 10 ms steps: with 100 ms steps a 400 ms burst could be read 0.45 LU low (EBU Tech 3341 cases
+    // 13/14). Gating blocks for the integrated value stay 400 ms every 100 ms (BS.1770: 75 % overlap).
+    static constexpr int kSubsPerBlock = 10;             // 100 ms
+    static constexpr int kMSubs = 40;                    // 400 ms
+    static constexpr int kStSubs = 300;                  // 3 s
     static constexpr double kHistLo = -70.0, kHistStep = 0.05;
     static constexpr int kHistBins = 1600;               // -70 .. +10 LUFS
 
     void prepare(double fs) {
         for (int c = 0; c < 2; ++c) { kWeighting(fs, sh_[c], hp_[c]); }
-        blockLen_ = static_cast<int>(std::lround(0.1 * fs));
+        subLen_ = static_cast<int>(std::lround(0.01 * fs));
         reset();
     }
     void reset() {
         for (int c = 0; c < 2; ++c) { sh_[c].reset(); hp_[c].reset(); }
-        acc_ = 0; n_ = 0; blocks_ = 0; std::fill(std::begin(ring_), std::end(ring_), 0.0); pos_ = 0; resetIntegrated();
+        acc_ = 0; n_ = 0; subs_ = 0; std::fill(std::begin(ring_), std::end(ring_), 0.0); pos_ = 0; resetIntegrated();
     }
     void resetIntegrated() { std::fill(std::begin(cnt_), std::end(cnt_), 0.0); std::fill(std::begin(esum_), std::end(esum_), 0.0); integrated_ = -100.0; }
 
     void push(double l, double r) {
         double kl = hp_[0].process(sh_[0].process(l)), kr = hp_[1].process(sh_[1].process(r));
         acc_ += kl * kl + kr * kr;
-        if (++n_ == blockLen_) {
-            ring_[pos_] = acc_ / blockLen_; pos_ = (pos_ + 1) % kStBlocks;
-            acc_ = 0; n_ = 0; ++blocks_;
-            if (blocks_ >= 4) {                      // a gating block (400 ms, 75 % overlap) completed
-                double e = meanLast(4);
-                double lk = toLufs(e);
-                if (lk > kHistLo) {
-                    int b = std::min(kHistBins - 1, static_cast<int>((lk - kHistLo) / kHistStep));
-                    cnt_[b] += 1; esum_[b] += e;
+        if (++n_ == subLen_) {
+            ring_[pos_] = acc_ / subLen_; pos_ = (pos_ + 1) % kStSubs;
+            acc_ = 0; n_ = 0; ++subs_;
+            if (subs_ >= kMSubs) {
+                double e = meanLast(kMSubs);
+                momentary_ = toLufs(e);
+                shortTerm_ = subs_ >= kStSubs ? toLufs(meanLast(kStSubs)) : -100.0;
+                if (subs_ % kSubsPerBlock == 0) {    // a gating block (400 ms, 75 % overlap) completed
+                    if (momentary_ > kHistLo) {
+                        int b = std::min(kHistBins - 1, static_cast<int>((momentary_ - kHistLo) / kHistStep));
+                        cnt_[b] += 1; esum_[b] += e;
+                    }
+                    integrated_ = computeIntegrated();
                 }
-                momentary_ = lk;
-                shortTerm_ = blocks_ >= kStBlocks ? toLufs(meanLast(kStBlocks)) : -100.0;
-                integrated_ = computeIntegrated();
             }
         }
     }
@@ -78,12 +84,12 @@ private:
     static double toLufs(double e) { return -0.691 + 10.0 * std::log10(std::max(e, 1e-20)); }
     double meanLast(int k) const {
         double s = 0;
-        for (int i = 1; i <= k; ++i) s += ring_[(pos_ - i + kStBlocks) % kStBlocks];
+        for (int i = 1; i <= k; ++i) s += ring_[(pos_ - i + kStSubs) % kStSubs];
         return s / k;
     }
     Biquad sh_[2], hp_[2];
-    int blockLen_ = 4800, n_ = 0, pos_ = 0; long blocks_ = 0; double acc_ = 0;
-    double ring_[kStBlocks]{};                 // plain arrays: indexed by int
+    int subLen_ = 480, n_ = 0, pos_ = 0; long subs_ = 0; double acc_ = 0;
+    double ring_[kStSubs]{};                   // plain arrays: indexed by int
     double cnt_[kHistBins]{}, esum_[kHistBins]{};
     double momentary_ = -100, shortTerm_ = -100, integrated_ = -100;
 };

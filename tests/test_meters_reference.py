@@ -10,6 +10,8 @@
   interpolator as the limiter's TP stage) may over-read by at most 0.05 dB (Python's SciPy resampler
   reaches +0.037 dB at 18 kHz / 44.1 kHz; libebur128 itself reaches +0.105 dB on these signals), and may
   under-read only by what any 4x meter does between its points, 20 log10 cos(pi f / 4 fs), plus ripple.
+- EBU Tech 3341 minimum-requirement cases 1-5 and 9-23, synthesized from the spec's Table 1, with
+  the spec's expected readings and tolerances (below).
 Run: python -m pytest tests/test_meters_reference.py -q   (needs cpp/build/osl_meter and pyebur128)
 """
 import os
@@ -121,4 +123,116 @@ def test_true_peak_meters_on_sines(fs, tmp_path):
                 e = v - amp
                 if not floor <= e <= 0.05:
                     bad.append(f"{meter} {f:.0f} Hz phase {phase:.2f}: {e:+.4f} dB (allowed {floor:+.3f} .. +0.05)")
+    assert not bad, "\n".join(bad)
+
+
+# ---- EBU Tech 3341 (V4, 2023), Table 1 "minimum requirements test signals", synthesized from the
+# spec's definitions. Not covered: case 6 (5.0 channels; the meters are stereo) and cases 7-8 (authentic
+# programme, only available as files). Loudness at 48 kHz; true peak at 44.1, 48 and 96 kHz.
+
+def _tone(dbfs, dur, fs, f=1000.0):
+    return _sine(f, dbfs, dur, fs)
+
+
+def _sil(dur, fs):
+    return np.zeros((int(round(dur * fs)), 2))
+
+
+def _trace(x, fs, tmp_path):
+    """C++ meter readings every 10 ms: rows of (t, momentary, short-term)."""
+    p = str(tmp_path / "x.wav")
+    sf.write(p, x.astype(np.float32), fs, subtype="FLOAT")
+    lines = subprocess.check_output([METER, p, "--trace"]).decode().split("\n")
+    return np.array([[float(v) for v in ln.split()] for ln in lines if len(ln.split()) == 3])
+
+
+def _in(t, a, b):
+    return (t[:, 0] > a + 1e-9) & (t[:, 0] <= b + 1e-9)
+
+
+@need_meter
+def test_ebu_tech3341_loudness_cases(tmp_path):
+    fs, tol, bad = 48000, 0.1, []
+
+    def check(case, what, got, want):
+        if abs(got - want) > tol:
+            bad.append(f"case {case} {what}: {got:.3f}, expected {want:.1f} +-{tol}")
+
+    for case, lvl in ((1, -23.0), (2, -33.0)):                       # M, S, I
+        x = _tone(lvl, 20, fs)
+        i, m, s, _ = _osl_meter(x, fs, tmp_path)
+        for k, v in (("M", m), ("S", s), ("I", i), ("I (Python)", lufs_i(x, fs))):
+            check(case, k, v, lvl)
+    for case, seq in ((3, [(10, -36), (60, -23), (10, -36)]),          # I, gating
+                      (4, [(10, -72), (10, -36), (60, -23), (10, -36), (10, -72)]),
+                      (5, [(20, -26), (20.1, -20), (20, -26)])):
+        x = np.vstack([_tone(lvl, d, fs) for d, lvl in seq])
+        check(case, "I", _osl_meter(x, fs, tmp_path)[0], -23.0)
+        check(case, "I (Python)", lufs_i(x, fs), -23.0)
+    x = np.vstack([np.vstack([_tone(-20, 1.34, fs), _tone(-30, 1.66, fs)]) for _ in range(5)])
+    t = _trace(x, fs, tmp_path)                                         # 9: S constant after 3 s
+    for v in t[t[:, 0] >= 3.0 - 1e-9, 2]:
+        check(9, "S", v, -23.0)
+    for i in range(20):                                                 # 10: max S per file
+        t = _trace(np.vstack([_sil(i * 0.15, fs), _tone(-23, 3, fs), _sil(1, fs)]), fs, tmp_path)
+        check(10, f"max S, file {i}", t[:, 2].max(), -23.0)
+    x = np.vstack([np.vstack([_sil(i * 0.15, fs), _tone(-38 + i, 3, fs), _sil(3 - i * 0.15, fs)]) for i in range(20)])
+    t = _trace(x, fs, tmp_path)                                         # 11: live, successive max S
+    for i in range(20):
+        check(11, f"max S, segment {i}", t[_in(t, 6 * i, 6 * (i + 1)), 2].max(), -38.0 + i)
+    x = np.vstack([np.vstack([_tone(-20, 0.18, fs), _tone(-30, 0.22, fs)]) for _ in range(25)])
+    t = _trace(x, fs, tmp_path)                                         # 12: M constant after 1 s
+    for v in t[t[:, 0] >= 1.0 - 1e-9, 1]:
+        check(12, "M", v, -23.0)
+    for i in range(20):                                                 # 13: max M per file
+        t = _trace(np.vstack([_sil(i * 0.02, fs), _tone(-23, 0.4, fs), _sil(1, fs)]), fs, tmp_path)
+        check(13, f"max M, file {i}", t[:, 1].max(), -23.0)
+    x = np.vstack([np.vstack([_sil(i * 0.02, fs), _tone(-38 + i, 0.4, fs), _sil(0.4 - i * 0.02, fs)]) for i in range(20)])
+    t = _trace(x, fs, tmp_path)                                         # 14: live, successive max M
+    for i in range(20):
+        check(14, f"max M, segment {i}", t[_in(t, 0.8 * i, 0.8 * (i + 1)), 1].max(), -38.0 + i)
+    assert not bad, "\n".join(bad)
+
+
+def _tp_tone(f, amp, phase_deg, fs):
+    t = np.arange(fs) / fs
+    x = amp * np.sin(2 * np.pi * f * t + np.deg2rad(phase_deg))
+    n = int(0.01 * fs)                                                  # 10 ms fade-in and fade-out
+    w = np.linspace(0, 1, n)
+    x[:n] *= w
+    x[-n:] *= w[::-1]
+    return np.stack([x, x], 1)
+
+
+def _tp_burst(fs, offset):
+    """Cases 20-23: fs/6 at 0.5 FFS with one period of fs/4 at 1.0 FFS, phase-continuous, synthesized
+    at 4 fs, then low-pass filtered and downsampled with `offset` samples (at 4 fs)."""
+    from scipy import signal
+    fs4 = 4 * fs
+    per1 = int(round(fs4 / (fs / 6)))                                   # 24 samples
+    p1 = 0.5 * np.sin(2 * np.pi * np.arange(per1 * int(0.5 * fs / per1 * 4)) / per1)
+    p2 = np.sin(2 * np.pi * np.arange(16) / 16)                          # one period of fs/4 at 4 fs
+    x4 = np.concatenate([p1, p2, p1])
+    n = int(0.01 * fs4)
+    w = np.linspace(0, 1, n)
+    x4[:n] *= w
+    x4[-n:] *= w[::-1]
+    y = signal.resample_poly(x4[offset:], 1, 4)
+    return np.stack([y, y], 1)
+
+
+@need_meter
+@pytest.mark.parametrize("fs", [44100, 48000, 96000])
+def test_ebu_tech3341_true_peak_cases(fs, tmp_path):
+    cases = {15: (_tp_tone(fs / 4, 0.5, 0, fs), -6.0), 16: (_tp_tone(fs / 4, 0.5, 45, fs), -6.0),
+             17: (_tp_tone(fs / 6, 0.5, 60, fs), -6.0), 18: (_tp_tone(fs / 8, 0.5, 67.5, fs), -6.0),
+             19: (_tp_tone(fs / 4, 1.41, 45, fs), 3.0)}
+    cases.update({20 + k: (_tp_burst(fs, k), 0.0) for k in range(4)})
+    bad = []
+    for case, (x, want) in cases.items():
+        x = x.astype(np.float32).astype(np.float64)
+        for meter, v in (("C++ 4x (the limiter's detector)", _osl_meter(x, fs, tmp_path)[3]),
+                         ("Python 4x", true_peak_db(x)), ("Python 16x reference", true_peak_ref_db(x))):
+            if not want - 0.4 <= v <= want + 0.2:                       # spec tolerance +0.2 / -0.4 dB
+                bad.append(f"case {case} {meter}: {v:.3f} dBTP, expected {want:.1f} +0.2/-0.4")
     assert not bad, "\n".join(bad)
