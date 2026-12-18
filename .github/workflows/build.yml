@@ -25,7 +25,7 @@ jobs:
             libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
             libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
       - name: Python packages
-        run: pip install numpy scipy soundfile numba pandas tabulate pytest
+        run: pip install numpy scipy soundfile numba pandas tabulate pytest pyebur128==0.1.1   # pyebur128: libebur128 as an independent loudness reference
       - name: Engine build and tests (GCC)
         run: |
           cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release

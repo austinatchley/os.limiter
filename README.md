@@ -55,7 +55,7 @@ legacy/              the first single-file prototype (kept for its --compare too
 ## Quick start (on your machine)
 
 ```bash
-pip install numpy scipy soundfile numba pandas tabulate pytest
+pip install numpy scipy soundfile numba pandas tabulate pytest pyebur128
 ```
 
 ```bash
