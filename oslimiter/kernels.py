@@ -205,13 +205,39 @@ def smooth_shaped(e, L, shape, a_post):
 
 # ----------------------------------------------------------------------------- true peak
 @njit(cache=True)
-def tp_detect_causal(yl, yr, h, os_, delay):
+def _parabola_peak(y0, y1, y2):
+    """Largest value, within half a 4x step either side of the middle point, of the parabola through
+    three consecutive |u| points (#44: the 4x grid reads between-point peaks low by up to 0.17 dB at
+    fs/4). Never below y1, and continuous in its inputs: no local-maximum test whose outcome could
+    flip on rounding, e.g. on the exact ties of a tone locked to fs/4."""
+    b = 0.5 * (y2 - y0)
+    d = y0 - 2.0 * y1 + y2
+    pk = y1
+    e = y1 - 0.5 * b + 0.125 * d          # parabola at -1/2
+    if e > pk:
+        pk = e
+    e = y1 + 0.5 * b + 0.125 * d          # at +1/2
+    if e > pk:
+        pk = e
+    if d < 0.0 and abs(b) <= -0.5 * d:    # vertex within +-1/2
+        e = y1 - 0.5 * b * b / d
+        if e > pk:
+            pk = e
+    return pk
+
+
+@njit(cache=True)
+def tp_detect_causal(yl, yr, h, os_, delay, interp):
     """Causal polyphase TP detector. out[n] covers audio sample n-delay +- ~0.9 samples:
-    max(|phase outputs at n|, |phase outputs at n-1|, |y[n-delay]|) over both channels."""
+    max(raw[n], raw[n-1], |y[n-delay]|) over both channels, where raw[n] is the largest |phase
+    output| at n. With interp, each channel keeps its last two 4x points, and each point
+    os*n-1 .. os*n+os-2 also contributes the peak of the parabola through it and its neighbours
+    (_parabola_peak); the newest point (os*n+os-1) is read plain and refined at n+1. No extra latency."""
     n = yl.shape[0]
     taps = h.shape[0]
     per = taps // os_
     out = np.empty(n)
+    a = np.zeros((2, os_ + 2))   # [ch][u(os*n-2), u(os*n-1), u(os*n) .. u(os*n+os-1)], magnitudes
     prev = 0.0
     for i in range(n):
         raw = 0.0
@@ -225,10 +251,20 @@ def tp_detect_causal(yl, yr, h, os_, delay):
                 c = h[k + os_ * j]
                 sl += c * yl[idx]
                 sr += c * yr[idx]
+            a[0, k + 2] = abs(sl)
+            a[1, k + 2] = abs(sr)
             if abs(sl) > raw:
                 raw = abs(sl)
             if abs(sr) > raw:
                 raw = abs(sr)
+        if interp:
+            for ch in range(2):
+                for m in range(1, os_ + 1):
+                    pk = _parabola_peak(a[ch, m - 1], a[ch, m], a[ch, m + 1])
+                    if pk > raw:
+                        raw = pk
+                a[ch, 0] = a[ch, os_]
+                a[ch, 1] = a[ch, os_ + 1]
         v = raw if raw > prev else prev
         d = i - delay
         if d >= 0:

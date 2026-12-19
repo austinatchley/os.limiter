@@ -403,10 +403,11 @@ def hf_corner_hz(hf_hz, fs):
 
 @register("tp", "lookahead_hann")
 class LookaheadHannTP(Component):
-    DOC = ("Strict: causal 4x TP detector (sidechain only, shared 96-tap FIR) -> sliding min over "
-           "La -> Hann FIR. Gain is provably <= required at every detected point; audio never "
+    DOC = ("Strict: causal 4x TP detector (sidechain only, shared 96-tap FIR; interp 1 refines its 4x "
+           "points by parabolic interpolation, #44) -> sliding min over La -> Hann FIR. Gain is provably <= required at every detected point; audio never "
            "passes through OS filters. Latency = La-1 + 12.")
-    DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 2.5, "hf_hz": 0.0, "hf_ms": 2.0}
+    DEFAULTS = {"la_ms": 0.5, "guard_db": 0.05, "hf_guard_db": 2.5, "hf_hz": 0.0, "hf_ms": 2.0,
+                "interp": 1}
 
     def process(self, ctx):
         g, self.latency = self.gain(ctx.sig["y"], ctx.ceiling_db, ctx.fs)
@@ -420,7 +421,7 @@ class LookaheadHannTP(Component):
         c = 10 ** ((ceiling_db - self.p["guard_db"]) / 20)
         yp = np.vstack([y, np.zeros((DELAY + 2, 2))])           # flush the detector tail
         tpc = K.tp_detect_causal(np.ascontiguousarray(yp[:, 0]), np.ascontiguousarray(yp[:, 1]),
-                                 tp_fir(), OS, DELAY)
+                                 tp_fir(), OS, DELAY, bool(self.p["interp"]))
         # HF-adaptive guard: 4x interpolation is ambiguous near Nyquist, so add margin in
         # proportion to the share of energy above hf_hz (zero for normal program material)
         hz = hf_corner_hz(self.p["hf_hz"], fs)

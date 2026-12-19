@@ -89,7 +89,7 @@ Across **990 renders** of the default chain, no output sample exceeded the ceili
 
 **Caveat.** These rates come from resampling the 48 kHz corpus, so there is no content above 24 kHz. Real 96 kHz recordings can have ultrasonic energy, which the 2x FIR would treat differently.
 
-## 5. True-peak overs on pure tones at fs/4 and fs/6 (issue #44): measured, not ported
+## 5. True-peak overs on pure tones at fs/4 and fs/6 (issue #44): interpolation adopted
 
 The 4x detector reads between-point peaks low by up to 20·log10(cos(π f / 4 fs)): 0.17 dB at fs/4 and 0.075 dB at fs/6. The 0.05 dB guard doesn't cover that, so steady sines at those frequencies, at the worst phase, end up to 0.09 dB over the ceiling. Music doesn't trigger it: the corpus grid below has 0 overs at the default. `experiments/issue44.py` compares three fixes (Python; the default row matches the C++ engine exactly).
 
@@ -114,6 +114,14 @@ The 4x detector reads between-point peaks low by up to 20·log10(cos(π f / 4 fs
 **Detector cost per input sample, both channels:** 192 multiply-adds for the default and for guard 0.2. Interpolation adds one compare per 4x point and, at local maxima (about two per cycle), roughly 6 flops and a divide. 8x needs 384 multiply-adds.
 
 **Result.** All three fix the tones. Guard 0.2 costs up to 0.07 LU of loudness on every signal, to fix an edge case that music doesn't hit. 8x doubles the detector's cost. Interpolation fixes the tones for almost no CPU, and on music it is effectively inaudible (it nulls against the default to -68 dB). It also lifts the 44.1 kHz corpus margin from -0.607 to -0.643. It is the candidate to port, but it changes the default output slightly, so it's Austin's call. Standalone error of the detectors at 48 kHz, -6 dB sines, worst phase: 4x -0.175 dB at 12 kHz and -0.081 at 8 kHz; interpolation -0.012 and -0.009; 8x -0.047 and -0.025.
+
+**Adopted (Austin), as `tp.interp` 1, the default.** The ported detector differs from the experiment's in one way. It takes, for every 4x point, the largest value of the parabola within half a step either side, instead of refining only local maxima. A local-maximum test flips on rounding wherever neighbouring points tie, as they do exactly on a tone at fs/4, and the estimate then jumps. The continuous form agrees at true peaks. It also lifts half-points on steep slopes slightly, so it moves the output a little more than the experiment did. C++ engine, plugin default, `tp.interp` 1 vs 0:
+
+| grid | worst 16x TP / over (interp 0 → 1) | loudness, mixes mean / worst | loudness, all signals worst | null vs interp 0, mixes / all |
+|---|---|---|---|---|
+| tones, 44.1 / 48 / 96 kHz | -0.525 / 12 → -0.647 / 0; -0.508 / 12 → -0.645 / 0; -0.730 / 0 → -0.732 / 0 | | | |
+| corpus, 48 kHz | -0.626 → -0.643, 0/165 both | -0.0015 / -0.0039 LU | -0.056 LU (src_hats; hats mean -0.034) | -56 / -39 dB |
+| corpus, 44.1 kHz | -0.607 → -0.643, 0/165 both | -0.0016 / -0.0042 LU | -0.058 LU (src_hats) | -56 / -39 dB |
 
 ## 6. Main-stage lookahead (gain-path audit): measured, rejected
 
