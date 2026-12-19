@@ -220,7 +220,7 @@ The real-time rules: no `new`/`vector::push_back`/`std::deque`, no locks, no log
 
 ---
 
-## 5. What the AL-1 sources actually say (manual v1.1.0, Production Expert v1.1 article, BigFreq guide)
+## 5. What the AL-1 sources actually say (manual v1.1.0, Production Expert v1.1 article, BigFreq guide, developer interview)
 
 Stated by the sources:
 
@@ -239,3 +239,40 @@ My inferences, not stated anywhere:
 
 * "Slope detection to anticipate peaks" is plausibly a derivative/extrapolation term on the detector. It is a cheap way to cut zero-lookahead onset overshoot without lookahead, and the obvious next experiment for stage 1. Try `pred = |x[n]| + k·max(0, |x[n]| − |x[n−1]|)` and measure how much it reduces stage-2 activity.
 * Timing at a quarter period (rather than the half period used here) means AL-1's window alone does not fully hold across a bass half-cycle. Its smooth envelope shapes presumably cover the rest.
+
+### 5.1 The developer's own account (re-checked December 2026)
+
+Sources:
+- The manual (v1.1.0; the current download is a September 2026 re-export with no technical changes).
+- The Mixing Music Podcast episode "How Limiters Actually Work: Brick Wall, True Peak, Clipping, and the Naturl Audio AL-1 with Andrew Rynhard" (July 2026, 81 min). Transcribed locally with Whisper; times below are approximate, and quotes are short excerpts.
+- Product pages and reviews (naturl.audio, SonicScoop, SonicState, WaveInformer, Sessionwire). They add no technical detail beyond the manual.
+- Not read: the YouTube interviews (YouTube serves this build environment a captcha) and the Gearspace threads (bot wall). Those are the remaining places the developer may say more.
+
+Stated by the developer:
+
+* **How overs are avoided without lookahead or a clipper (≈8 min):** "this is where you want the attack and release to kind of generally work, but we might speed it up or slow it down … to make sure that we guarantee that you're not getting any overs." Together with the manual's "chosen setting as the upper limit of a time constant … adapt[ing] … sample by sample", the main stage's timing is adaptive, and it tightens when an over is imminent. Here the main stage's timing is fixed per Character, and the TP stage (0.5 ms) catches what the smoother's lag lets through (§6 of docs/EXPERIMENTS.md measures how much).
+* **Why no lookahead (≈18 and ≈46 min):** lookahead "traded … transience and punch for harmonic distortion". Bass cycles are long, so during the lookahead time "what you're ducking … is the bass", which sounds like "radio broadcast ducking". His stated reason for AL-1's low-end retention. It matches §1.3: zero lookahead plus a smooth gain gives onset overshoot, which a separate stage then has to catch.
+* **Detector (≈47 min):** don't chase every spike, which causes "audio rate distortion … AM side bands". Draw a general envelope "connecting the biggest peaks to the next big peak", and have the gain computer bring that envelope to the ceiling. This is the job of the hold window here (`lf_tracked`) and of AL-1's Window ("minimum length of the GR envelope").
+* **Heuristics:** "a lot of things are based on heuristics in the AL-1": conditional rules on the signal, not one closed-form law.
+* **Optimizer (≈57 min):** it is "the limiter algorithm just used inversely". The limiter also signals it ("I'm about to start limiting, you should start getting out of my way"), so the two never fight. Makeup "is just on the release curve": it gives back gain the limiter "might have overshot". His own setting: Threshold -0.5, Lift 0.25, Makeup 0.25 dB, for "depth and 3Dness".
+* **True peak (≈36 min):** added for broadcast conformance, as a dedicated second limiter. He "doesn't love" TP limiting by ear.
+* **Clipping:** used rarely, as an aggression tool; it removes "micro dynamic at the very tip top". A separate clipper is in development.
+
+### 5.2 Where os.limiter stands against that
+
+| AL-1 | os.limiter default | Status |
+|---|---|---|
+| Zero-lookahead main stage | Zero-lookahead main stage; lookahead only in the TP stage | Same. Main-stage lookahead was measured and rejected (docs/EXPERIMENTS.md §6) |
+| No clipper or waveshaper in the main path | None (`softclip_os` is opt-in) | Same |
+| Dedicated second limiter for true peak | `lookahead_hann`: 4x detector with parabolic interpolation (#44), 0.5 ms Hann | Same structure |
+| Envelope that joins the big peaks; Window = minimum GR length | Sliding-max hold, auto-tracked to the LF half-period (`lf_tracked`) | Same role; AL-1's length is a user-chosen note (quarter period) |
+| Attack/release adapt per sample, tighten to avoid overs | Instant attack, one-pole release, 3-pole smoother with fixed tau per Character | **Differs.** The TP stage absorbs the smoother's lag (~2 dB at transient onsets) |
+| Mode 2 "slope detection to anticipate peaks" | `slope_predict` detector exists, opt-in | Available, not default |
+| Correlation linking: Threshold/Min/Max/Slope | `correlation`, same four controls | Same |
+| Optimizer: inverse-limiter Lift + makeup on the release curve, coordinated with the limiter | None | **Missing** |
+
+Candidates this suggests (none sound-altering by default; each would be opt-in, measured with `--iso` per TESTING.md):
+
+1. **Adaptive attack within the zero-lookahead rule.** Shorten the smoother's tau while its output lags the required gain by more than a set margin, and restore it once the gap closes. This is the developer's "speed it up … to make sure … no overs" without lookahead. Measure the TP stage's GR (`tp_gr_max`, `tp_active`) against `gmod_hf` and IMD; §6's lookahead runs are the reference for how much there is to win.
+2. **Optimizer.** Makeup on the release curve, only where the coming peaks leave room, plus an RMS Lift below a threshold, with the limiter able to veto. A new feature with a UI cost, so Austin's call.
+3. **`slope_predict` as Mode-2-style anticipation.** It exists; it has not been benchmarked against the current default since the TP stage and `bass_aware` changed.
