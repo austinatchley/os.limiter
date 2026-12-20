@@ -147,7 +147,7 @@ Character 50:
 | adaptive, margin 0, scale 2 | 0 | -0.372 | -25.9 | -40.4 | -61.4 | 2.46 | 1.55 |
 | no smoother (instant attack) | 0 | -0.390 | -25.5 | -39.8 | -59.9 | 2.04 | 0 |
 
-- **Character 0:** the adaptive variants are within ±0.3 dB of the default on every column; only kick and bass change in the TP stage.
+- **Character 0:** the adaptive variants are within 0.35 dB of the default on every column; only kick and bass change in the TP stage.
 - **Character 100:** they are slightly worse than the default across the board: drive +0.01 to +0.03 dB, punch down to -0.309 from -0.290, gmod_lf up to +0.7 dB.
 
 **Where the TP stage's work comes from.** With instant attack (no smoother at all), mixes, piano, pad and snare still take 1–2 dB in the TP stage, and hats 3.1 dB. So most of that work isn't smoother lag. The `bass_aware` detector raises the main stage's threshold by `raise_db` (2.5 dB at Character 0, 1.3 dB from Character 50 up) whenever bass doesn't dominate, which deliberately hands the top of non-bass peaks to the 0.5 ms TP stage. Character 50:
