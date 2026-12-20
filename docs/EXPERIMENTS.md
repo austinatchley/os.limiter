@@ -131,3 +131,32 @@ Character 50:
 Largest TP-stage gain reduction (dB), Character 50: src_kick 1.79 → 0.37 (1.3 ms) → 0 (2.6 ms); mix_edm 2.17 → 1.51 → 1.14; src_snare 2.37 → 1.77 → 1.47. src_hats stays at 3.1–3.6 dB in every variant: that is the detector's `raise_db` on HF-dominant material (by design), not attack timing. At Character 0 the lookahead only changes kick and bass; every other signal is identical.
 
 **Result.** Lookahead moves transient work from the 0.5 ms TP window back to the main stage. HF gain modulation drops by 4–8 dB and the kick no longer needs the TP stage at all, at no cost in loudness. Punch drops slightly (-0.371 → -0.380 at 2.6 ms), because the gain now starts falling before the transient. **Rejected (Austin): a zero-lookahead main stage is the point of the AL-1 strategy**, so the only lookahead stays in the TP stage. The numbers are kept as a measure of how much transient work that stage does by design. Removing the smoother is worse on IMD and HF modulation and is rejected too.
+
+## 7. Adaptive attack (AL-1 "speed it up ... no overs", DESIGN.md §5.1): measured, not ported
+
+The AL-1 developer describes attack and release times that adapt, tightening to avoid overs, with no lookahead. `experiments/adaptive_attack.py` tests that idea inside the zero-lookahead rule. `cascade_adaptive` keeps the default 3-pole cascade, but shortens its time constant while its output lags the GR it is following: tau' = tau / (1 + max(0, lag - margin) / scale), with lag in dB. It is continuous in the lag, causal, and adds no latency. With a lag below the margin, and on every release, it is exactly the default (bit-identical with an infinite margin). Equal output loudness (`--iso`). Punch: higher is better. gmod, sub_h3 and IMD: lower is better.
+
+Character 50:
+
+| variant | drive | punch | gmod_lf | gmod_hf | smpte_imd | TP stage active % | kick TP GR max |
+|---|---|---|---|---|---|---|---|
+| default | 0 | -0.371 | -26.1 | -40.2 | -61.4 | 2.48 | 1.79 dB |
+| adaptive, margin 1, scale 1 dB | 0 | -0.371 | -26.1 | -40.2 | -61.4 | 2.48 | 1.61 |
+| adaptive, margin 0.5, scale 0.5 | 0 | -0.372 | -25.9 | -40.7 | -61.4 | 2.47 | 1.49 |
+| adaptive, margin 0.25, scale 0.25 | 0 | -0.373 | -25.6 | -40.6 | -61.4 | 2.44 | 1.21 |
+| adaptive, margin 0, scale 2 | 0 | -0.372 | -25.9 | -40.4 | -61.4 | 2.46 | 1.55 |
+| no smoother (instant attack) | 0 | -0.390 | -25.5 | -39.8 | -59.9 | 2.04 | 0 |
+
+- **Character 0:** the adaptive variants are within ±0.3 dB of the default on every column; only kick and bass change in the TP stage.
+- **Character 100:** they are slightly worse than the default across the board: drive +0.01 to +0.03 dB, punch down to -0.309 from -0.290, gmod_lf up to +0.7 dB.
+
+**Where the TP stage's work comes from.** With instant attack (no smoother at all), mixes, piano, pad and snare still take 1–2 dB in the TP stage, and hats 3.1 dB. So most of that work isn't smoother lag. The `bass_aware` detector raises the main stage's threshold by `raise_db` (2.5 dB at Character 0, 1.3 dB from Character 50 up) whenever bass doesn't dominate, which deliberately hands the top of non-bass peaks to the 0.5 ms TP stage. Character 50:
+
+| variant | drive | punch | gmod_lf | gmod_hf | image_wander | TP stage active % |
+|---|---|---|---|---|---|---|
+| default | 0 | -0.371 | -26.1 | -40.2 | 0.043 | 2.48 |
+| `detector.raise_db` 0 | +0.77 | +0.040 | -21.8 | -42.7 | 0.084 | 0.68 |
+| `raise_db` 0 + adaptive 0.25 | +0.78 | +0.034 | -21.2 | -44.0 | 0.086 | 0.63 |
+| `raise_db` 0 + instant attack | +0.78 | 0.000 | -20.9 | -39.4 | 0.085 | 0.10 |
+
+**Result.** Adaptive attack does what it says: the kick needs 0.6 dB less of the TP stage, and HF modulation improves by up to 0.5 dB. But LF modulation worsens by as much, and at Character 100 it is a small net loss, so it's not ported. Its effect is small because smoother lag only drives the TP stage on kick and bass. The rest of the TP stage's work is `raise_db`, a deliberate trade: +0.77 dB of loudness and 4.3 dB less LF gain modulation for the main stage, in exchange for about 0.4 of punch and a TP stage that does real limiting on transients. AL-1 describes its TP limiter as having the single job of catching TP overs. Here it does more than that, by this design choice. Revisiting `raise_db` is a sound decision for Austin, not a bug.
