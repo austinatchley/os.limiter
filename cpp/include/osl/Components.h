@@ -506,10 +506,12 @@ struct HardClipTP : NoTP {
 
 struct LookaheadHannTP {
     // Causal polyphase TP detector -> sliding min (La) -> Hann FIR (La); audio delayed D+La-1.
-    // interp: 4x points refined by parabolic interpolation (#44). Mirrors tp_detect_causal.
-    static constexpr int P = tpfir::kTaps / tpfir::kOS;
+    // interp: oversampled points refined by parabolic interpolation (#44).
+    // fir: 0 = the shipped 4x FIR designed at 48 kHz, at every rate; 1 = the design for the session
+    // rate where one exists (#42: 4x at 44.1 kHz, 2x from 88.2 kHz up; tools/tpfir.py).
+    const tpfir::Design* fir = &tpfir::kShipped; int OS = tpfir::kOS, P = tpfir::kTaps / tpfir::kOS, D = tpfir::kDelay;
     double guardDb = 0.05, hfGuardDb = 2.5, aHf = 0, eh = 0, et = 0; int La = 24; bool interp = true;
-    double mag[2][tpfir::kOS + 2]{};                  // |u(4n-2)|, |u(4n-1)|, |u(4n)| .. |u(4n+3)| per channel
+    double mag[2][tpfir::kMaxOS + 2]{};               // |u(OS n-2)|, |u(OS n-1)|, |u(OS n)| .. |u(OS n+OS-1)| per channel
     Biquad hp[2][2];
     IVec<double> histL, histR, hann, gminHist; int hpos = 0, gpos = 0;
     IVec<double> yDelL, yDelR; int ypos = 0;          // for |y[n-D]| term
@@ -517,27 +519,31 @@ struct LookaheadHannTP {
     void prepare(double fs, int, double, const SlotConfig& c) {
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
         interp = c.get("interp", 1.0) > 0.5;
+        fir = &tpfir::designFor(std::lround(fs), c.get("fir", 0.0) > 0.5);
+        OS = fir->os; P = fir->taps / fir->os; D = fir->delay;
         aHf = msCoef(c.get("hf_ms", 2.0), fs);
         // HF guard corner: hf_hz 0 = automatic, 19 kHz from 48 kHz up and 17 kHz below, where the
-        // 48 kHz-designed TP FIR is flat only to ~18.4 kHz (#37). Matches hf_corner_hz in Python.
+        // 48 kHz-designed TP FIR is flat only to ~18.4 kHz (#37). A FIR designed for the session rate
+        // is flat to 20 kHz, so it keeps 19 kHz.
         const double hfSet = c.get("hf_hz", 0.0);
-        const double hfHz = hfSet > 0 ? hfSet : (fs >= 48000 ? 19000.0 : 17000.0);
+        const bool flat20 = fir->rate == std::lround(fs) || fs >= 48000;
+        const double hfHz = hfSet > 0 ? hfSet : (flat20 ? 19000.0 : 17000.0);
         for (auto& ch : hp) {
             ch[0] = Biquad::highpass(hfHz, fs, 0.5411961001461969);
             ch[1] = Biquad::highpass(hfHz, fs, 1.3065629648763766);
         }
         La = std::max(2, static_cast<int>(std::lround(c.get("la_ms", 0.5) * 1e-3 * fs)));
         histL.assign(P, 0.0); histR.assign(P, 0.0);
-        yDelL.assign(tpfir::kDelay + 1, 0.0); yDelR.assign(tpfir::kDelay + 1, 0.0);
+        yDelL.assign(D + 1, 0.0); yDelR.assign(D + 1, 0.0);
         hann.resize(La); double sum = 0;
         for (int i = 0; i < La; ++i) { hann[i] = 0.5 - 0.5 * std::cos(2 * kPi * (i + 1) / (La + 1)); sum += hann[i]; }
         for (auto& h : hann) h /= sum;
         gminHist.assign(La, 1.0);
         smin.prepare(La);
-        audio.prepare(tpfir::kDelay + La - 1);
+        audio.prepare(D + La - 1);
         reset();
     }
-    void configure(double, double, const SlotConfig& c) {        // RT-safe: guards and interp only (La fixes latency)
+    void configure(double, double, const SlotConfig& c) {        // RT-safe: guards and interp only (La, fir fix latency)
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
         interp = c.get("interp", 1.0) > 0.5;
     }
@@ -549,7 +555,7 @@ struct LookaheadHannTP {
         for (auto& ch : mag) std::fill(std::begin(ch), std::end(ch), 0.0);
         eh = et = 0; for (auto& ch : hp) for (auto& b : ch) b.reset();
     }
-    int latency() const { return tpfir::kDelay + La - 1; }
+    int latency() const { return D + La - 1; }
     // Largest value, within half a 4x step either side of the middle point, of the parabola through three
     // consecutive |u| points: the 4x grid reads between-point peaks low by up to 0.17 dB at fs/4 (#44).
     // Never below y1 and continuous in its inputs (no local-maximum test). Mirrors _parabola_peak.
@@ -571,10 +577,11 @@ struct LookaheadHannTP {
         // detector history (newest at hpos)
         hpos = (hpos + P - 1) % P; histL[hpos] = l; histR[hpos] = r;
         double raw = 0;
-        for (int k = 0; k < tpfir::kOS; ++k) {
+        const double* h = fir->h;
+        for (int k = 0; k < OS; ++k) {
             double sl = 0, sr = 0;
             for (int j = 0; j < P; ++j) {
-                double c = tpfir::kH[k + tpfir::kOS * j];
+                double c = h[k + OS * j];
                 int idx = (hpos + j) % P;
                 sl += c * histL[idx]; sr += c * histR[idx];
             }
@@ -583,14 +590,14 @@ struct LookaheadHannTP {
         }
         if (interp) {
             for (auto& a : mag) {
-                for (int m = 1; m <= tpfir::kOS; ++m) raw = std::max(raw, parabolaPeak(a[m - 1], a[m], a[m + 1]));
-                a[0] = a[tpfir::kOS]; a[1] = a[tpfir::kOS + 1];
+                for (int m = 1; m <= OS; ++m) raw = std::max(raw, parabolaPeak(a[m - 1], a[m], a[m + 1]));
+                a[0] = a[OS]; a[1] = a[OS + 1];
             }
         }
         double v = std::max(raw, prevRaw); prevRaw = raw;
         // |y[n-D]|
         yDelL[ypos] = l; yDelR[ypos] = r;
-        int rd = (ypos + 1) % (tpfir::kDelay + 1);
+        int rd = (ypos + 1) % (D + 1);
         v = std::max({v, std::abs(yDelL[rd]), std::abs(yDelR[rd])});
         ypos = rd;
         double c = std::pow(10.0, (ceilingDb - guardDb) / 20.0) * std::pow(10.0, -hfGuardDb * frac / 20.0);

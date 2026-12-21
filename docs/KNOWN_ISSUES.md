@@ -8,7 +8,7 @@ Bugs found in the engine, the (retired) Python reference and the tooling. Each l
 |---|---|---|
 | — | none | |
 
-Open follow-up work: #42 (a TP FIR designed per sample rate).
+Open follow-up work: #42 (a TP FIR designed per sample rate): built as opt-in `tp.fir=1`, measured in `docs/EXPERIMENTS.md` §4; the default is the owner's decision.
 
 Not bugs, but still open: #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
 
