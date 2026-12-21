@@ -4,7 +4,7 @@ Purpose: check our design choices against working open-source limiters, and coll
 
 **Licences.** Most projects here are GPL. They are read for *strategy only*. No code is copied into os.limiter, and nothing below is a translation of their source.
 
-**Sources.** Every statement below was read from the linked source file or README in December 2026 (Faust `limiter_lad_N` and LSP added on 2026-12-16). Rows marked *not verified* could not be checked: the project's website was unreachable from the build container. They are left blank rather than filled in from memory.
+**Sources.** Every statement below was read from the linked source file or README in December 2026 (Faust `limiter_lad_N` and LSP added on 2026-12-16, the Signalsmith library on 2026-12-21). Rows marked *not verified* could not be checked: the project's website was unreachable from the build container. They are left blank rather than filled in from memory.
 
 ## os.limiter in one paragraph
 
@@ -24,7 +24,12 @@ Purpose: check our design choices against working open-source limiters, and coll
 | Stereo | correlation-adaptive link 0.5–1 | fully linked | linked (link = 1) | parameter | fully linked | per channel | fully linked (max over N channels) | per instance (sidechain in) |
 | No-overs mechanism | stage 2: gain ≤ required at every detected 4x point (min + equal-length FIR); 16x-verified on the corpus (#1) | lookahead minimum ("will not allow a single sample above this level") | README: the limiter "will not prevent ... overshoots"; the brickwall handles them, with no lookahead | none specific | ramps + final hard clip (`av_clipd`) as backstop | n/a | none guaranteed: the doc says the ceiling's effectiveness depends on the time constants and the lookahead | the patch loop runs until no sidechain sample is over the threshold (lowering the knee every few iterations) |
 
-Still not verified (the sites were unreachable from the build container again on 2026-12-16): **zita-dpl1** (Fons Adriaensen; x42-dpl's README credits zita-jacktools as its base) and the **Signalsmith Audio limiter article**. They are left out rather than filled in from memory.
+**Signalsmith Audio DSP library** (MIT; `envelopes.h` read from [Signalsmith-Audio/dsp](https://github.com/Signalsmith-Audio/dsp) at ca390d2, 2026-12-21). The library has the limiter's building blocks, not a limiter. How the article composes them is on signalsmith-audio.co.uk, which is still unreachable from here, so that part is not stated.
+- `PeakHold`: a sliding maximum with O(1) work per sample at a fixed length, preallocated so it never allocates while running. This is our `SlidingExtreme`. Taken as a minimum of the required gain over the lookahead, it is our TP stage's first step.
+- `BoxStackFilter`: a stack of box (moving-average) filters with length ratios chosen numerically to minimise the stop-band peak (about 5 − 18 × layers dB). The impulse response is non-negative, so the step response is monotonic, which is why it suits smoothing a gain envelope. Our TP stage uses a Hann FIR of the same length as the minimum for the same reason: a non-negative kernel no longer than the hold keeps the gain at or under the required gain at every point. A box stack costs one add and one subtract per layer whatever its length; our Hann FIR costs La multiply-adds (24 at 48 kHz). That is small next to the 4x detector (192 multiply-adds per sample), so it is not worth an experiment on CPU grounds.
+- `PeakDecayLinear`: a peak follower that returns to the input in a fixed time along a straight line (a box filter that resets when the input exceeds it). It is a release shape with a guaranteed recovery time, close to FFmpeg alimiter's linear ramps above.
+
+Still not verified: **zita-dpl1** (Fons Adriaensen; x42-dpl's README credits zita-jacktools as its base). Its only source is the author's site, which is unreachable from the build container (again on 2026-12-21). It is left out rather than filled in from memory.
 
 **Two notes from reading the sources:**
 - Faust `limiter_lad_N` sets its hold time from the lowest expected frequency ("the peak-to-peak period of the expected lowest frequency in the signal, which allows for minimal distortion of the low frequencies"). Our `lf_tracked` window does the same thing adaptively: about 1.15 × the measured half-period of the dominant bass.
