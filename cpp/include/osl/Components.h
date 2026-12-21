@@ -1,5 +1,6 @@
-// osl::Components - swappable stage implementations. Each mirrors the Python kernel of the same
-// name in oslimiter/components.py + kernels.py; tests/test_parity.py nulls them against each other.
+// osl::Components - swappable stage implementations. They were ported from the Python reference
+// implementation (retired; in git history before the C++-only change) and nulled against it; stored
+// renders (tests/test_parity.py, fixtures/reference) now guard them.
 //
 // Contract: every component has
 //   void prepare(double fs, int maxBlock, double character, const SlotConfig&)  // may allocate
@@ -52,7 +53,7 @@ struct PeakDetector {
 // so the short TP stage takes the last dB; when content below lp_hz dominates (power share lo..hi) it
 // returns to the chain threshold, because the TP stage would distort a sustained sub. Below Character
 // 50 the threshold rises further: peaks are shaved instead of turning the mix down.
-// Mirrors oslimiter/components.py BassAwareDetector.
+// BassAwareDetector.
 struct BassAwareDetector {
     Butter4LP lp; double raise = 1.3, lo = .7, hi = .9, aAvg = 0, aG = 0, lfP = 0, bbP = 0, bass = 0;
     void prepare(double fs, int, double ch, const SlotConfig& c) { configure(fs, ch, c); reset(); }
@@ -135,7 +136,7 @@ struct PolyUpsampler {
 // 4x (os) true peak in the stage-1 detector: max over the interpolated phases of this and the
 // previous sample, and |x|. align=1 delays the whole chain by the interpolator lookahead (10
 // samples) so detector and audio stay aligned; align=0 keeps the audio undelayed and the detector
-// filter_latency (>= 10) samples late. Mirrors oslimiter/components.py TruePeakDetector.
+// filter_latency (>= 10) samples late.
 struct TruePeakDetector {
     PolyUpsampler up; bool align = true; int shift = 0;        // extra det delay when !align
     double prevTp[2]{}; int64_t t = 0;
@@ -607,7 +608,7 @@ struct LookaheadHannTP {
 // Oversampled C2 tanh soft-knee clip in the audio path, then LookaheadHannTP. Filtering the clipped
 // signal back to 1x rebuilds overshoot (issue #25), so the second stage holds the ceiling.
 // up(n) = resample_poly(y, os, 1) at L = 10 samples; down = resample_poly(., 1, os), 10 more.
-// Mirrors oslimiter/components.py SoftClipOSTP.
+// SoftClipOSTP.
 struct SoftClipOSTP {
     static constexpr int L = PolyUpsampler::kLookahead;
     PolyUpsampler up; std::vector<double> hd;                  // down filter, resamplePolyFir(1, os)

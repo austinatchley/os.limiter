@@ -10,8 +10,8 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 ```
              ┌────────────── agentic ──────────────┐   ┌──────────── human ────────────┐
  L0 unit/    L1 property   L2 parity    L3 bench    │   H1 calibrate  H2 blind rate   │
- contract    invariants    Py⇄C++⇄VST3  metrics/    │   H3 ABX        H4 in-session   │
-                                        Pareto      │   H5 delivery QC                │
+ contract    invariants    C++⇄VST3,    metrics/    │   H3 ABX        H4 in-session   │
+                          stored refs   Pareto      │   H5 delivery QC                │
              └──────────── gates every commit ──────┘   └── gates every release ────────┘
 ```
 
@@ -22,12 +22,13 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 ### A0. Commands
 
 ```bash
-python -m pytest tests -q                       # everything below the plugin line; ~13 min with all builds
+python -m pytest tests -q                       # everything below the plugin line; drives the built binaries
 cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
-ctest --test-dir cpp/build                       # osl_tests + osl_bench vs fixtures/expected, no Python needed (~2.5 min)
-python -m oslimiter.bench ofat --iso             # L3: swap one component at a time vs baseline
-python -m oslimiter.bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
-python -m oslimiter.bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+ctest --test-dir cpp/build                       # osl_tests + osl_bench and osl_analyze vs stored results, no Python
+cpp/build/osl_bench ofat --iso                   # L3: swap one component at a time vs baseline
+cpp/build/osl_bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
+cpp/build/osl_bench preset presets/*.json --iso --corpus '~/mixes/*.wav' --stems '~/stems/**/*.wav' --render 6
+python tools/regen_fixtures.py references        # after an intended change only: rewrite the stored renders
 pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limiter.vst3"
 ```
 
@@ -36,7 +37,7 @@ the engine and plugin, runs `osl_tests`, the whole pytest suite (a skipped test 
 tests skip only when a binary is missing) and pluginval at strictness 10. The Windows job builds with
 MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-windows` artifact.
 
-### A1. L1: Property / invariant tests (`tests/test_properties.py`, 71 cases)
+### A1. L1: Property / invariant tests (`tests/test_properties.py`, on the C++ engine through `osl_process`)
 
 | Invariant | How it's tested | Why it matters |
 |---|---|---|
@@ -47,34 +48,37 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 | Character is monotone on sub distortion | 41 Hz H3 at 0, 25, 50, 75 and 100 % | The macro must mean what it says. |
 | Full link ⇒ identical L/R gain; mono in ⇒ mono out | Hard-panned sine, mono signal | Image correctness. |
 | Gain reduction finite, ≥ 0, bounded | Whole synthetic corpus | No NaN/denormal blow-ups. |
+| Leading silence of any length doesn't change the result (`window.sign_start`, #2) | 41 Hz after 10, 137, 500 samples of silence; control: `sign_start=0` moves | Transport starts and upstream delays must not change the sound. |
+| NaN/inf input is silence, not poison | NaN and ±inf bursts in a hot sine | A broken upstream plugin must not kill the output. |
 
-### A2. L2: Port parity (`tests/test_parity.py`, `tests/test_plugin.py`, `cpp/tests/test_core.cpp`)
+### A2. L2: Stored renders and plugin parity (`tests/test_parity.py`, `tests/test_cli.py`, `tests/test_shootout.py`, `tests/test_plugin.py`, `cpp/tests/test_core.cpp`)
 
 | Check | Pass criterion | Current |
 |---|---|---|
-| C++ engine vs Python reference, 17 component combos × 4 signals, block size 333 | null < −100 dB | **−152 dB** (float32 rounding) |
+| C++ engine vs stored renders (`fixtures/reference`), 33 component combos × 5 corpus signals + fs/4, fs/6 tones, block size 333 | null < −100 dB (estimated from 16 stored projections per channel) | exact (same compiler); the references were frozen while the engine nulled at **−151 dB** against the retired Python reference |
+| `osl_process` (3 option sets) and `osl_shootout` (`self_test.json`) vs stored outputs | summary ±0.011, null < −100 dB, GR null < −120 dB; report text identical, metrics 1e-8 relative | exact |
 | VST3 binary (via `osl_host_render`) vs engine, 10 parameter/engine settings | null < −120 dB | **−157 dB or better** |
 | Block-size invariance (1, 7, 64, 333, 1024 vs 4096) | bit-identical | pass |
 | Heap allocations on the audio thread, including live knob moves | 0 (counted via `operator new`) | 0 |
 | Random automation fuzz (Character + Input every block) | finite, TP ≤ ceiling | −0.77 dBTP |
 | pluginval strictness 10, including editor tests | pass | pass |
 
-**Rule: DSP changes land in Python first, then C++.** Parity must stay < −100 dB, so the benchmark results always describe the shipped code.
+**Rule: the C++ engine is the only implementation.** A DSP change goes into `cpp/include/osl`, is benchmarked with `osl_bench --iso` and listened to; if it moves a stored render, the PR says why and regenerates with `python tools/regen_fixtures.py references`. The Python reference implementation was retired once every combination nulled at −150 dB or deeper; it is in git history (before the C++-only change).
 
-**Meters against independent references** (`tests/test_meters_reference.py`). Parity only proves the two implementations agree, so the meters everything is judged by are also checked against references that are not ours:
+**Meters against independent references** (`tests/test_meters_reference.py`). The meters everything is judged by are checked against references that are not ours:
 
 | Check | Pass criterion | Current |
 |---|---|---|
-| Integrated loudness, Python and C++ (plugin meter), vs libebur128 1.2.6: sines 25 Hz–16 kHz, gating sequences, noise, one channel, corpus; 44.1–192 kHz | ≤ 0.01 LU | **0.0000 LU** (pyloudnorm differs from libebur128 by up to 0.047) |
+| Integrated loudness, C++ (plugin meter), vs libebur128 1.2.6: sines 25 Hz–16 kHz, gating sequences, noise, one channel, corpus; 44.1–192 kHz | ≤ 0.01 LU | **0.0000 LU** (pyloudnorm differs from libebur128 by up to 0.047) |
 | Momentary and short-term (C++) vs libebur128 | ≤ 0.01 LU | **0.0000 LU** |
 | 16x TP reference on faded sines (continuous peak = amplitude) | ≤ 0.005 dB | **0.001 dB** |
-| 4x TP meters (Python; C++ = the limiter's detector) on the same sines | under-read ≤ 4x between-point loss + 0.01 dB; over-read ≤ 0.05 dB | worst −0.175 dB at fs/4 (libebur128: −0.197); +0.037 dB |
+| 4x TP meter (C++ = the limiter's detector) on the same sines | under-read ≤ 4x between-point loss + 0.01 dB; over-read ≤ 0.05 dB | worst −0.175 dB at fs/4 (libebur128: −0.197) |
 | EBU Tech 3341 (V4, 2023) Table 1, cases 1–5 and 9–14: M, S, I, live and file-based, synthesized from the spec | ±0.1 LU (spec) | pass; worst 0.066 LU (libebur128: the same) |
-| EBU Tech 3341 cases 15–23, true peak, at 44.1 / 48 / 96 kHz: C++ 4x, Python 4x, Python 16x | +0.2 / −0.4 dB (spec) | pass; worst −0.195 dB (C++ 4x, case 16). libebur128 fails 21 and 23 at 96 kHz (−0.484), where it drops to 2x |
+| EBU Tech 3341 cases 15–23, true peak, at 44.1 / 48 / 96 kHz: C++ 4x, 16x reference | +0.2 / −0.4 dB (spec) | pass; worst −0.195 dB (C++ 4x, case 16). libebur128 fails 21 and 23 at 96 kHz (−0.484), where it drops to 2x |
 
 Not covered: Tech 3341 case 6 (5.0 channels; the meters are stereo), cases 7–8 (authentic programme, distributed only as files), and Tech 3342 (loudness range, which we don't compute). The plugin's momentary and short-term meters update every 10 ms; with the previous 100 ms step, cases 13–14 read short bursts up to 0.45 LU low.
 
-### A3. L3: Objective benchmark (`oslimiter/bench.py`)
+### A3. L3: Objective benchmark (`osl_bench`)
 
 Every combination is run **at equal loudness** (`--iso`: drive is adjusted per signal until LUFS-I matches the baseline). That way, quality is compared at the loudness you'd actually deliver.
 
@@ -115,11 +119,11 @@ Everything is peak-normalised so peaks sit 2 dB over the ceiling (`--over`). Tha
 
 An agent (or a scheduled job) can iterate safely like this:
 
-1. Propose one change: a new component variant (`@register`) or a parameter.
-2. Run L1 and L2. Any failure ⇒ reject.
-3. Run `bench ofat` with `--iso` on the full corpus, including real material.
+1. Propose one change: a new component variant (opt-in, in `cpp/include/osl/Components.h`) or a parameter.
+2. Run L1 and L2. Any failure ⇒ reject. An opt-in variant must leave every stored render unchanged.
+3. Run `osl_bench ofat` with `--iso` on the full corpus, including real material.
 4. Accept only if the change is **Pareto-improving** over the current recommended preset and no metric regresses beyond a noise threshold (±0.05 LU, ±1 dB on distortion metrics).
-5. Port to C++, then re-run parity, `osl_tests` and pluginval.
+5. Re-run `osl_tests` (zero allocations, block-size invariance) and pluginval. A rejected idea is recorded in `docs/EXPERIMENTS.md` and not kept in the engine.
 6. Render the candidate plus the incumbent for human round **H2**. **No change ships on metrics alone.**
 
 ---
@@ -130,12 +134,12 @@ An agent (or a scheduled job) can iterate safely like this:
 
 - Calibrated monitoring, fixed level (e.g. 79–83 dB SPL C-weighted for pink noise at −20 dBFS RMS). Don't touch the volume during a round.
 - Run `listening/listen.py`. It opens the test in the browser with every set of renders listed, plays all variants in sync, loudness-matched, shuffled behind letters, and saves the answers next to the renders. Quick mode asks for a favourite and rejects; the rating mode has sliders and a CSV export.
-- Generate material: `python -m oslimiter.bench preset presets/*.json --iso --render 6 --corpus ... --stems ...`. This writes `bench_out/renders/<variant>/<clip>.wav` plus a `_reference` folder (unlimited input at the same loudness).
+- Generate material: `cpp/build/osl_bench preset presets/*.json --iso --render 6 --corpus ... --stems ...`. This writes `bench_out/renders/<variant>/<clip>.wav` plus a `_reference` folder (unlimited input at the same loudness).
 - **Add Pro-L 2:** render the same clips through Pro-L 2, with:
   - the same ceiling (−0.6, TP on) and the same output LUFS;
   - style Transparent/Modern, plus one Aggressive/Safe pass;
   - output saved as `renders/prol2_<style>/<clip>.wav`;
-  - the bench's normalised inputs as the source (`--render` writes them to `bench_out/inputs/`; keep them out of `renders/`). For sample-accurate nulls as well, align with `python legacy/os_limiter_v1.py --compare`.
+  - the bench's normalised inputs as the source (`--render` writes them to `bench_out/inputs/`; keep them out of `renders/`).
 
 ### B1. H1: Calibration and sanity (5 min)
 

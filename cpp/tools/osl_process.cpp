@@ -1,4 +1,4 @@
-// osl_process: C++ port of the Python CLI (python -m oslimiter). Process a file with a preset and overrides.
+// osl_process: the command-line processor (first ported from the retired Python CLI). Process a file with a preset and overrides.
 //   osl_process in.wav out.wav [--preset presets/recommended.json] [--gain 2] [--ceiling -0.6]
 //              [--character 0..100] [--set slot.param=value ...] [--null removed.wav] [--gr gr.wav]
 //              [--bits 16|24|32]
@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
         }
         if (bits != 16 && bits != 24 && bits != 32) throw std::runtime_error("--bits must be 16, 24 or 32");
 
-        Config cfg;                                      // order as in Python: preset, gain/ceiling, character, --set
+        Config cfg;                                      // order: preset, gain/ceiling, character, --set
         if (!preset.empty()) mergeJson(cfg, Json::load(preset));
         if (!std::isnan(gain)) cfg.inputGainDb = gain;
         if (!std::isnan(ceiling)) cfg.ceilingDb = ceiling;

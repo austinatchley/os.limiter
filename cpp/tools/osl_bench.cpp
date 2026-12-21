@@ -1,11 +1,11 @@
-// osl_bench: C++ port of oslimiter/bench.py. Same modes, options, scoring, CSV and leaderboard.
+// osl_bench: the component bench (first ported from the retired Python bench; same CSV and leaderboard).
 //   osl_bench ofat                                    # swap one slot at a time vs baseline
 //   osl_bench grid --grid grids/x.json                # full product of listed variants
 //   osl_bench preset presets/a.json presets/b.json    # compare named presets
 //   osl_bench list
 //   common: --fixtures fixtures/corpus --corpus 'mixes/*.wav' --stems 'stems/**/*.wav'
 //           --character 0.5[,1] --only a,b --over 2 --iso --render N --out bench_out --base p.json
-// The synthetic corpus comes from fixtures (python -m oslimiter.fixtures corpus); real files must be WAV.
+// The synthetic corpus comes from fixtures/corpus (frozen); real files must be WAV.
 #include <cstdio>
 #include <iostream>
 #include <set>

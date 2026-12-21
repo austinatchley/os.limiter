@@ -1,5 +1,5 @@
-// osl::analysis - offline measurements, a port of oslimiter/analysis.py (tests/test_analysis.py
-// compares every metric with the Python reference on the same audio). Allocates freely: never
+// osl::analysis - offline measurements, first ported from the retired Python analysis (osl_analyze
+// --check compares every metric with values stored in fixtures/analysis). Allocates freely: never
 // call from the audio thread.
 #pragma once
 #include <limits>

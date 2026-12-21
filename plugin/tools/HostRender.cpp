@@ -3,7 +3,7 @@
 //   osl_host_render plugin.vst3 --list-params          (names, ids, current value text)
 // Values: plain units for our own (ranged) params, "@0.5" = normalised 0..1, "#text" = parsed by the
 // plugin from display text (e.g. "Gain=#+4.0 dB" for third-party plugins).
-// Output is latency-compensated. Used for parity tests and by oslimiter/shootout.py (osl_shootout
+// Output is latency-compensated. Used for parity tests and by osl_shootout (osl_shootout
 // does the same in-process, see HostCommon.h).
 #include "HostCommon.h"
 

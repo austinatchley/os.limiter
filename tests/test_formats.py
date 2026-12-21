@@ -49,7 +49,7 @@ def _signal(rate, ch):
 def test_reader_matches_soundfile(fmt, sub, endian, rate, ch, tmp_path):
     src = str(tmp_path / f"in.{EXT[fmt]}")
     sf.write(src, _signal(rate, ch), rate, format=fmt, subtype=sub, endian=endian)
-    ref, rfs = sf.read(src, always_2d=True)                        # float64, as oslimiter.corpus reads
+    ref, rfs = sf.read(src, always_2d=True)                        # float64, as tests/measure.py reads
     out = str(tmp_path / "out.wav")
     subprocess.run([BIN, src, out], check=True, capture_output=True)
     got, gfs = sf.read(out, always_2d=True, dtype="float32")

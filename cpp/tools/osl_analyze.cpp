@@ -1,11 +1,12 @@
-// osl_analyze: C++ port of oslimiter.analysis.measure. Prints "metric value" lines.
+// osl_analyze: the analysis metrics (osl::analysis::measure). Prints "metric value" lines.
 //   osl_analyze in_gained.wav out.wav --gr gr.wav --tpgr tpgr.wav [--latency N] [--cpu S]
 //              [--onsets i,j,...|none] [--probe name:f:ref ...]
 //   osl_analyze --check fixtures/analysis [--tol 1e-6]
+//   osl_analyze --dump fixtures/analysis          (prints "case metric value": tools/regen_fixtures.py analysis)
 // gr.wav: stage-1 GR per channel (dB), tpgr.wav: TP-stage GR (dB, mono), aligned with out.wav.
-// --check measures every case in DIR/expected.json (written by `python -m oslimiter.fixtures analysis`)
-// and compares with the Python values stored there: the analysis metrics checked on their own,
-// without Python and without the limiter engine (#8). Exit 1 on any mismatch.
+// --check measures every case in DIR/expected.json and compares with the values stored there (first
+// written by the retired Python analysis, which these metrics were ported from): the analysis metrics
+// checked on their own, without the limiter engine (#8). Exit 1 on any mismatch.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -19,7 +20,7 @@ using namespace osl::analysis;
 
 static Stereo load(const char* p) { Stereo s; osl::deinterleave(osl::readAudio(p), s.l, s.r); return s; }
 
-static int check(const std::string& dir, double tol) {
+static int check(const std::string& dir, double tol, bool dump = false) {
     const osl::Json man = osl::Json::load(dir + "/expected.json");
     const double fs = man["fs"].num, scale = man["gr_scale"].num;
     int fails = 0, checked = 0;
@@ -39,6 +40,10 @@ static int check(const std::string& dir, double tol) {
         std::vector<Probe> probes;
         if (a.has("probes")) for (auto& [pn, pv] : a["probes"].obj) probes.push_back({pn, pv.arr[0].num, pv.arr[1].num});
         auto m = measure(x, y, tr, fs, a.has("onsets") ? &ons : nullptr, probes);
+        if (dump) {
+            for (auto& [k, v] : m) std::printf("%s %s %.17g\n", name.c_str(), k.c_str(), v);
+            continue;
+        }
         for (auto& [k, e] : c["expected"].obj) {
             auto it = m.find(k);
             ++checked;
@@ -53,7 +58,8 @@ static int check(const std::string& dir, double tol) {
             }
         }
     }
-    std::printf("%s: %d of %d metric values differ from the stored Python results (tol %g)\n",
+    if (dump) return 0;
+    std::printf("%s: %d of %d metric values differ from the stored results (tol %g)\n",
                 fails ? "FAILED" : "ok", fails, checked, tol);
     return fails ? 1 : 0;
 }
@@ -64,6 +70,11 @@ int main(int argc, char** argv) {
             double tol = 1e-6;
             if (argc >= 5 && !std::strcmp(argv[3], "--tol")) tol = std::stod(argv[4]);
             return check(argv[2], tol);
+        } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
+    }
+    if (argc >= 3 && !std::strcmp(argv[1], "--dump")) {
+        try {
+            return check(argv[2], 0, true);
         } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
     }
     if (argc < 3) { std::fprintf(stderr, "usage: osl_analyze in.wav out.wav --gr gr.wav --tpgr tpgr.wav [...]\n"); return 1; }

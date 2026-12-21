@@ -1,6 +1,6 @@
 # Experiments from the limiter comparison (issue #21)
 
-Four ideas from `docs/LIMITER_COMPARISON.md`, each tried on the Python reference first, as TESTING.md A4 says. Only the one that earned its place was ported: the LF path, PR #35. The rest are recorded here with their numbers so they aren't re-run blind. The scripts are in `experiments/`, and the commands are at the top of each.
+Four ideas from `docs/LIMITER_COMPARISON.md`, each tried on the Python reference first (the rule then). Only the one that earned its place was ported: the LF path, PR #35. The rest are recorded here with their numbers so they aren't re-run blind. The scripts were in `experiments/`, with the commands at the top of each; they ran on the Python reference, which is retired, so they are in git history only (commit bd77b84 and before).
 
 **Method.** All runs use the plugin default chain (`presets/recommended.json`) on the synthetic corpus in `fixtures/corpus`, at equal output loudness, as `bench --iso` does: *drive* is the extra Input a variant needs to match the default's LUFS at Character 50 (lower is better). Punch: higher is better. gmod, sub_h3, sub_imd, smpte_imd and image wander: lower is better. These are metrics only: none of this has been listened to.
 

@@ -9,5 +9,5 @@ tmp/
 *.bundle
 *.zip
 
-# corpus fixtures exported from the Python reference (python -m oslimiter.fixtures corpus)
+# corpus fixtures (frozen; first exported from the retired Python reference)
 !fixtures/corpus/*.wav
