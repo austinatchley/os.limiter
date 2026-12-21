@@ -159,4 +159,35 @@ Character 50:
 | `raise_db` 0 + adaptive 0.25 | +0.78 | +0.034 | -21.2 | -44.0 | 0.086 | 0.63 |
 | `raise_db` 0 + instant attack | +0.78 | 0.000 | -20.9 | -39.4 | 0.085 | 0.10 |
 
-**Result.** Adaptive attack does what it says: the kick needs 0.6 dB less of the TP stage, and HF modulation improves by up to 0.5 dB. But LF modulation worsens by as much, and at Character 100 it is a small net loss, so it's not ported. Its effect is small because smoother lag only drives the TP stage on kick and bass. The rest of the TP stage's work is `raise_db`, a deliberate trade: +0.77 dB of loudness and 4.3 dB less LF gain modulation for the main stage, in exchange for about 0.4 of punch and a TP stage that does real limiting on transients. AL-1 describes its TP limiter as having the single job of catching TP overs. Here it does more than that, by this design choice. Revisiting `raise_db` is a sound decision for Austin, not a bug.
+**Result.** Adaptive attack does what it says: the kick needs 0.6 dB less of the TP stage, and HF modulation improves by up to 0.5 dB. But LF modulation worsens by as much, and at Character 100 it is a small net loss, so it's not ported. Its effect is small because smoother lag only drives the TP stage on kick and bass. The rest of the TP stage's work is `raise_db`, a deliberate trade for +0.77 dB of loudness and 4.3 dB less LF gain modulation; §8 shows what it costs in punch. (The +0.41 mean punch for `raise_db` 0 in the table above is almost all `src_vocal`; the mixes barely move.) AL-1 describes its TP limiter as having the single job of catching TP overs. Here it does more than that, by this design choice. Revisiting `raise_db` is a sound decision for Austin, not a bug.
+
+## 8. `bass_aware` `raise_db` sweep: measured, default kept
+
+§7 found that most of the TP stage's work comes from `raise_db`. `experiments/raise_db.py` sweeps it at Character 0, 50 and 100, at equal output loudness. Drive is the dB of extra input needed for the same loudness (higher = quieter for the same input).
+
+| Character | `raise_db` | drive | punch, all signals | punch, mix_acoustic / mix_edm | gmod_lf | gmod_hf | image_wander | TP stage active % |
+|---|---|---|---|---|---|---|---|---|
+| 50 | **1.3 (default)** | 0 | -0.371 | -0.306 / -0.263 | -26.1 | -40.2 | 0.043 | 2.48 |
+| 50 | 1.0 | +0.07 | -0.367 | -0.325 / -0.253 | -25.5 | -40.5 | 0.052 | 2.47 |
+| 50 | 0.5 | +0.30 | -0.338 | -0.358 / -0.242 | -24.6 | -41.6 | 0.067 | 2.39 |
+| 50 | 0.25 | +0.46 | -0.232 | -0.371 / -0.235 | -24.0 | -42.8 | 0.076 | 1.76 |
+| 50 | 0 | +0.77 | +0.040 | -0.383 / -0.225 | -21.8 | -42.7 | 0.084 | 0.68 |
+| 0 | **2.5 (default)** | -0.18 | -0.381 | -0.229 / -0.272 | -27.2 | -40.1 | 0 | 2.42 |
+| 0 | 1.5 | -0.14 | -0.399 | -0.336 / -0.276 | -26.3 | -40.3 | 0.036 | 2.42 |
+| 0 | 0.5 | +0.14 | -0.408 | -0.481 / -0.271 | -24.3 | -41.5 | 0.064 | 2.50 |
+| 0 | 0 | +0.41 | -0.246 | -0.556 / -0.268 | -21.2 | -43.0 | 0.079 | 1.91 |
+| 100 | **1.3 (default)** | +0.16 | -0.290 | -0.169 / -0.251 | -27.1 | -40.3 | 0.043 | 2.59 |
+| 100 | 1.0 | +0.28 | -0.273 | -0.141 / -0.239 | -26.6 | -40.7 | 0.054 | 2.54 |
+| 100 | 0.5 | +0.63 | -0.122 | -0.089 / -0.212 | -26.0 | -41.8 | 0.071 | 2.06 |
+| 100 | 0 | +1.70 | +0.211 | -0.016 / -0.182 | -23.4 | -42.3 | 0.088 | 0.85 |
+
+**What lower `raise_db` buys.**
+
+- **Mean punch** rises mostly on `src_vocal`: +3.26 at Character 50 with raise 0, +3.62 at Character 100. A vocal's punch rises when its body (30–120 ms after each onset) falls relative to the onset. Most likely the main stage is now ducking the vocal after each peak and holding it down through the 35 ms release: the "mix held down after a peak" Austin dislikes, not added articulation (inferred from the metric, not listened to).
+- **On the mixes, it depends on Character.**
+  - At Character 0 and 50, mix_acoustic loses punch (-0.31 → -0.38 at 50; -0.23 → -0.56 at 0), and mix_edm gains only 0.04.
+  - At Character 100 both mixes gain (acoustic -0.17 → -0.09 at 0.5, edm -0.25 → -0.21). That costs 0.47 dB of loudness and 1.1 dB more LF gain modulation.
+- **Costs at every Character:** loudness (up to 1.7 dB), LF gain modulation (up to 6 dB worse), and image wander (up to doubled).
+- **Gains at every Character:** HF gain modulation improves by 1.5–2.9 dB, and the TP stage works less.
+
+**Result.** `raise_db` isn't a useful punch knob on mixes: it mostly trades loudness and LF stability for HF stability. The default is kept. The one setting with a case is Character 100 at `raise_db` 0.5–1.0, a small punch gain on mixes for 0.1–0.5 dB of loudness. That's a listening call, so not changed here.
