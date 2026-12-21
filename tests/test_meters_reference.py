@@ -1,14 +1,12 @@
 """Our meters against independent references, so they are not only checked against each other.
 
-- Loudness (BS.1770-4 integrated, momentary, short-term): the Python reference (`analysis.lufs_i`) and
-  the plugin's C++ meter (`osl::LoudnessMeter`, via `osl_meter`) against libebur128 (through pyebur128),
+- Loudness (BS.1770-4 integrated, momentary, short-term): the plugin's C++ meter (`osl::LoudnessMeter`, via `osl_meter`) against libebur128 (through pyebur128),
   the reference implementation that passes EBU Tech 3341. Signals: sines 25 Hz - 16 kHz, gating
   sequences, noise, one channel only, the corpus; 44.1 - 192 kHz.
 - True peak: on slowly faded sines the continuous peak is the amplitude exactly, so no reference meter
-  is needed. The 16x reference meter (`analysis.true_peak_ref_db`, which the ceiling tests trust) must
-  read it within 0.005 dB. The 4x meters (Python `true_peak_db`; C++ `osl::TruePeakMeter`, the same
-  interpolator as the limiter's TP stage) may over-read by at most 0.05 dB (Python's SciPy resampler
-  reaches +0.037 dB at 18 kHz / 44.1 kHz; libebur128 itself reaches +0.105 dB on these signals), and may
+  is needed. The 16x reference meter (`tests/measure.py: true_peak_ref_db`, which the ceiling tests trust) must
+  read it within 0.005 dB. The 4x meter (C++ `osl::TruePeakMeter`, the same interpolator as the limiter's
+  TP stage) may over-read by at most 0.05 dB (libebur128 itself reaches +0.105 dB on these signals), and may
   under-read only by what any 4x meter does between its points, 20 log10 cos(pi f / 4 fs), plus ripple.
 - EBU Tech 3341 minimum-requirement cases 1-5 and 9-23, synthesized from the spec's Table 1, with
   the spec's expected readings and tolerances (below).
@@ -21,7 +19,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from oslimiter.analysis import lufs_i, true_peak_db, true_peak_ref_db
+from measure import true_peak_ref_db
 
 E = pytest.importorskip("pyebur128")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -86,7 +84,7 @@ def test_loudness_matches_libebur128(tmp_path):
         x = x.astype(np.float32).astype(np.float64)        # what osl_meter reads
         ref_i, ref_m, ref_s = _libebur128(x, fs)
         i_cpp, m_cpp, s_cpp, _ = _osl_meter(x, fs, tmp_path)
-        got = {"integrated (Python)": (lufs_i(x, fs), ref_i), "integrated (C++)": (i_cpp, ref_i)}
+        got = {"integrated (C++)": (i_cpp, ref_i)}
         if len(x) % int(0.1 * fs) == 0:                     # C++ M/S update per 100 ms block
             got["short-term (C++)"] = (s_cpp, ref_s)
             if ref_m > -70:                                 # both report silence differently
@@ -119,7 +117,7 @@ def test_true_peak_meters_on_sines(fs, tmp_path):
             if abs(ref16) > 0.005:
                 bad.append(f"16x reference {f:.0f} Hz phase {phase:.2f}: {ref16:+.4f} dB")
             floor = 20 * np.log10(np.cos(np.pi * f / (4 * fs))) - 0.01   # between-point loss + ripple
-            for meter, v in (("4x Python", true_peak_db(x)), ("4x C++", _osl_meter(x, fs, tmp_path)[3])):
+            for meter, v in (("4x C++", _osl_meter(x, fs, tmp_path)[3]),):
                 e = v - amp
                 if not floor <= e <= 0.05:
                     bad.append(f"{meter} {f:.0f} Hz phase {phase:.2f}: {e:+.4f} dB (allowed {floor:+.3f} .. +0.05)")
@@ -161,14 +159,13 @@ def test_ebu_tech3341_loudness_cases(tmp_path):
     for case, lvl in ((1, -23.0), (2, -33.0)):                       # M, S, I
         x = _tone(lvl, 20, fs)
         i, m, s, _ = _osl_meter(x, fs, tmp_path)
-        for k, v in (("M", m), ("S", s), ("I", i), ("I (Python)", lufs_i(x, fs))):
+        for k, v in (("M", m), ("S", s), ("I", i)):
             check(case, k, v, lvl)
     for case, seq in ((3, [(10, -36), (60, -23), (10, -36)]),          # I, gating
                       (4, [(10, -72), (10, -36), (60, -23), (10, -36), (10, -72)]),
                       (5, [(20, -26), (20.1, -20), (20, -26)])):
         x = np.vstack([_tone(lvl, d, fs) for d, lvl in seq])
         check(case, "I", _osl_meter(x, fs, tmp_path)[0], -23.0)
-        check(case, "I (Python)", lufs_i(x, fs), -23.0)
     x = np.vstack([np.vstack([_tone(-20, 1.34, fs), _tone(-30, 1.66, fs)]) for _ in range(5)])
     t = _trace(x, fs, tmp_path)                                         # 9: S constant after 3 s
     for v in t[t[:, 0] >= 3.0 - 1e-9, 2]:
@@ -232,7 +229,7 @@ def test_ebu_tech3341_true_peak_cases(fs, tmp_path):
     for case, (x, want) in cases.items():
         x = x.astype(np.float32).astype(np.float64)
         for meter, v in (("C++ 4x (the limiter's detector)", _osl_meter(x, fs, tmp_path)[3]),
-                         ("Python 4x", true_peak_db(x)), ("Python 16x reference", true_peak_ref_db(x))):
+                         ("16x reference", true_peak_ref_db(x))):
             if not want - 0.4 <= v <= want + 0.2:                       # spec tolerance +0.2 / -0.4 dB
                 bad.append(f"case {case} {meter}: {v:.3f} dBTP, expected {want:.1f} +0.2/-0.4")
     assert not bad, "\n".join(bad)

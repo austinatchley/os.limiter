@@ -76,8 +76,8 @@ if(OSL_RTSAN)
   set_tests_properties(rtsan_selfcheck PROPERTIES WILL_FAIL TRUE)
 endif()
 
-# osl_bench against the stored Python results, without Python (ctest --test-dir cpp/build).
-# Keep the arguments in step with EXPECTED_RUNS in oslimiter/fixtures.py.
+# osl_bench against the stored results, without Python (ctest --test-dir cpp/build).
+# Keep the arguments in step with EXPECTED_RUNS in tools/regen_fixtures.py.
 set(OSL_REPO ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(OSL_BENCH_preset_iso preset presets/recommended.json presets/punchy.json presets/sub_safe.json
     presets/classic.json presets/al1_style.json --iso)
@@ -93,5 +93,5 @@ foreach(run preset_iso ofat)
   set_tests_properties(bench_matches_expected_${run} PROPERTIES FIXTURES_REQUIRED bench_${run})
 endforeach()
 
-# the analysis metrics on stored clips vs stored Python values, without Python or the engine (#8)
+# the analysis metrics on stored clips vs stored values, without Python or the engine (#8)
 add_test(NAME analysis_matches_expected COMMAND osl_analyze --check ${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/analysis)

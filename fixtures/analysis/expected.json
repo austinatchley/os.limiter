@@ -1,5 +1,5 @@
 {
- "_doc": "python -m oslimiter.fixtures analysis; checked by osl_analyze --check fixtures/analysis",
+ "_doc": "inputs frozen; values first written by the retired Python analysis; regenerate with python tools/regen_fixtures.py analysis; checked by osl_analyze --check fixtures/analysis",
  "fs": 48000,
  "gr_scale": 64.0,
  "cases": {

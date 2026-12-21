@@ -25,7 +25,7 @@ jobs:
             libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
             libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
       - name: Python packages
-        run: pip install numpy scipy soundfile numba pandas tabulate pytest pyebur128==0.1.1   # pyebur128: libebur128 as an independent loudness reference
+        run: pip install numpy scipy soundfile pandas pytest pyebur128==0.1.1   # test harness only (the DSP is C++); pyebur128: libebur128 as an independent loudness reference
       - name: Engine build and tests (GCC)
         run: |
           cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -35,7 +35,7 @@ jobs:
         run: |
           cmake -S plugin -B plugin/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build plugin/build --target OsLimiter_VST3 osl_host_render osl_shootout osl_plugin_selftest osl_ui_snapshot
-      - name: Python suite (parity, analysis, bench, shootout, CLI, plugin)
+      - name: Test suite (pytest drives the built binaries: properties, stored renders, analysis, bench, shootout, CLI, plugin)
         # Tests skip themselves when a binary is missing; in CI a skip means a broken build, so fail on it.
         run: |
           python -m pytest -q -rs 2>&1 | tee pytest.log

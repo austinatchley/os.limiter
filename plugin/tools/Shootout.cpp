@@ -1,4 +1,4 @@
-// osl_shootout: C++ port of oslimiter/shootout.py. Loudness-matched shootout between limiter plugins
+// osl_shootout: first ported from the retired Python shootout. Loudness-matched shootout between limiter plugins
 // (ours, Pro-L 2, Ozone, any VST3/AU), hosted in-process.
 //
 //   osl_shootout shootout.json [--corpus '~/mixes/*.wav' ...] [--target -9] [--out shootout_out]
@@ -8,7 +8,7 @@
 // parameter, rendered through the real plugin binary, then measured black-box from input and output.
 // Renders land in the layout listening/blind_test.html reads; every render also goes to
 // prints/<mix>__<contender>.wav. Without --corpus the synthetic mixes come from the corpus fixtures.
-// The config format is the same as for the Python tool (see oslimiter/shootout.py and shootouts/*.json);
+// The config format is shootouts/*.json;
 // "host" is ignored, since plugins load in this process. Real files must be WAV.
 #include <cstdio>
 #include <iostream>

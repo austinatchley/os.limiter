@@ -1,6 +1,6 @@
 // osl::offline - whole-file helpers for the offline tools (osl_bench, osl_shootout): render the
-// engine with traces aligned like Python's Chain.process, apply JSON configs the way
-// oslimiter.core.merge_config does, load the corpus (fixtures or audio files), normalise.
+// engine with traces aligned with the input, merge JSON configs (nested keys, later wins), load
+// the corpus (fixtures or audio files), normalise.
 // Allocates freely: never call from the audio thread.
 #pragma once
 #include <chrono>
@@ -17,12 +17,12 @@ namespace osl::offline {
 
 using analysis::Stereo;
 using analysis::Traces;
-constexpr double kFs = 48000.0;                       // oslimiter.corpus.FS
+constexpr double kFs = 48000.0;                       // corpus rate
 
 // ------------------------------------------------------------------------------ config
 inline const char* const kSlots[] = {"detector", "linker", "window", "release", "smoother", "tp"};
 
-// Registry order of oslimiter.core.REGISTRY (decoration order in components.py), with DOC strings.
+// Component registry order (as the bench lists them), with DOC strings.
 struct ComponentInfo { const char* slot; const char* name; const char* doc; };
 inline const std::vector<ComponentInfo>& registry() {
     static const std::vector<ComponentInfo> r = {
@@ -148,7 +148,7 @@ inline Stereo readStereo(const std::string& path, double* fsOut = nullptr) {
     return s;
 }
 
-// Fixture corpus written by `python -m oslimiter.fixtures corpus`.
+// Fixture corpus in fixtures/corpus (frozen).
 inline std::vector<Item> loadFixtures(const std::string& dir) {
     Json man = Json::load(dir + "/manifest.json");
     std::vector<Item> items;

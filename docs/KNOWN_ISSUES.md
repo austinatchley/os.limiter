@@ -1,18 +1,21 @@
 # Known issues and bugs found
 
-Bugs found in the engine, the Python reference and the tooling. Each links to its GitHub issue, which has the full measurements and options. Last checked against the issue tracker on 2026-12-19.
+Bugs found in the engine, the (retired) Python reference and the tooling. Each links to its GitHub issue, which has the full measurements and options. Last checked against the issue tracker on 2026-12-19.
 
 ## Open
 
 | # | Issue | Status |
 |---|---|---|
-| [#47](https://github.com/austinatchley/os.limiter/issues/47) | Offline renders: C++ and Python differ over the last samples of a file that stops at full level (TP stage tail) | Open. Offline edge only; the plugin has no end of file |
+| — | none | |
 
 Open follow-up work: #42 (a TP FIR designed per sample rate).
 
-Not bugs, but still open: #8 (what is needed before the Python reference can be retired: owner decisions), #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
+Not bugs, but still open: #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
 
 ## Closed
+
+### Offline end of file: C++ and Python differed over the last samples (#47)
+A file that stops at full level differed between the two implementations over its last samples (the TP stage tail). Closed by retiring the Python implementation (#8): there is no second implementation left to disagree with, and C++ streaming, which is what the plugin runs, is the reference. Stored renders fade their inputs, as before.
 
 | # | Issue | How it was closed |
 |---|---|---|
@@ -68,4 +71,4 @@ Filtering the clipped signal back to 1x rebuilt overshoot: up to +3.9 dBTP on th
 - "All 6 presets hold -0.6 dBTP on the 16x reference" predated the true-peak FIR fix. Re-measured with `osl_bench` it holds at the bench's drive, but not at heavy drive (#1).
 
 ## Measurement notes
-- The C++ engine runs in float32 audio I/O, like the plugin. `python -m oslimiter.bench --f32` models that, so the stored Python results in `fixtures/expected` can be compared with `osl_bench` to 1e-9 relative instead of a float32-sized tolerance.
+- The C++ engine runs in float32 audio I/O, like the plugin. The retired Python bench modelled that with `--f32`, so its results in `fixtures/expected` matched `osl_bench` to 1e-9 relative; they are regenerated from `osl_bench` now (`python tools/regen_fixtures.py expected`).

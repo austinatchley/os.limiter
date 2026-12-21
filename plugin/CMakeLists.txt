@@ -45,7 +45,7 @@ endif()
 target_link_libraries(osl_host_render PRIVATE juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_utils
   PUBLIC juce::juce_recommended_config_flags)
 
-# Loudness-matched shootout against other limiter plugins, hosted in-process (port of oslimiter/shootout.py)
+# Loudness-matched shootout against other limiter plugins, hosted in-process (first ported from the retired Python shootout)
 juce_add_console_app(osl_shootout PRODUCT_NAME "osl_shootout")
 target_sources(osl_shootout PRIVATE tools/Shootout.cpp)
 target_include_directories(osl_shootout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)

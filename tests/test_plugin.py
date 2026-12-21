@@ -3,16 +3,15 @@ the wrapper's parameter mapping. Skips if the plugin hasn't been built (see plug
 import glob
 import os
 import subprocess
-import sys
 import tempfile
 
 import numpy as np
 import pytest
 import soundfile as sf
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-from oslimiter import corpus as C  # noqa: E402
+import measure as M
+
+ROOT = M.ROOT
 
 HOST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_host_render_artefacts/*/osl_host_render*")) or [None])[0]
 VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]
@@ -40,14 +39,14 @@ CASES = [
 @pytest.mark.skipif(not (HOST and VST3 and os.path.exists(ENGINE)), reason="plugin/host/engine not built")
 @pytest.mark.parametrize("plug,eng", CASES, ids=lambda c: ",".join(c) if isinstance(c, list) else None)
 def test_plugin_matches_engine(plug, eng):
-    x = C.normalise(C.synth_items(dur=3), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
+    x = M.normalise(M.corpus_items(3.0), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
     cfg = dict(BASE)
     if "smoother.type" in eng:
         cfg.pop("smoother.order")
     cfg.update(eng)
     args = sorted((f"{k}={v}" for k, v in cfg.items()), key=lambda s: 0 if ".type=" in s else 1)
     with tempfile.TemporaryDirectory() as d:
-        sf.write(f"{d}/in.wav", x, C.FS, subtype="FLOAT")
+        sf.write(f"{d}/in.wav", x, M.FS, subtype="FLOAT")
         subprocess.run([HOST, VST3, f"{d}/in.wav", f"{d}/p.wav", *plug], check=True, capture_output=True)
         subprocess.run([ENGINE, f"{d}/in.wav", f"{d}/e.wav", *args], check=True, capture_output=True)
         a, _ = sf.read(f"{d}/p.wav")
@@ -60,9 +59,9 @@ def test_plugin_matches_engine(plug, eng):
 @pytest.mark.parametrize("extra,db", [(["Output=-12"], -12), (["Gain_Match=@1"], -9), (["Output=-6", "Gain_Match=@1"], -15)],
                          ids=lambda c: ",".join(c) if isinstance(c, list) else None)
 def test_output_and_gain_match_only_change_level(extra, db):
-    x = C.normalise(C.synth_items(dur=3), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
+    x = M.normalise(M.corpus_items(3.0), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
     with tempfile.TemporaryDirectory() as d:
-        sf.write(f"{d}/in.wav", x, C.FS, subtype="FLOAT")
+        sf.write(f"{d}/in.wav", x, M.FS, subtype="FLOAT")
         for name, args in (("ref", []), ("out", extra)):
             subprocess.run([HOST, VST3, f"{d}/in.wav", f"{d}/{name}.wav", "Input=9", *args], check=True, capture_output=True)
         ref, _ = sf.read(f"{d}/ref.wav")

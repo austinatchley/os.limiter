@@ -2,7 +2,7 @@
 grid (every fixture signal x Input 0..24 dB x Character 0/50/100), not only at the bench's drive. Also at
 44.1 kHz (issue #37: the TP FIR is designed at 48 kHz, so the HF guard's corner drops to 17 kHz there).
 And on steady tones at fs/4 and fs/6, where the 4x detector reads low between its points (issue #44).
-Renders with the C++ engine (osl_render), which tests/test_parity.py ties to the Python reference.
+Renders with the C++ engine (osl_render).
 Run: python -m pytest tests/test_ceiling_corpus.py -q   (needs cpp/build/osl_render)
 """
 import os
@@ -15,8 +15,8 @@ import pytest
 import soundfile as sf
 from scipy import signal
 
-from oslimiter import corpus as C
-from oslimiter.analysis import true_peak_ref_db
+import measure as M
+from measure import true_peak_ref_db
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "cpp", "build", "osl_render")
@@ -32,7 +32,7 @@ CEILING_DB = -0.6
 @pytest.mark.parametrize("tp,fs", [("lookahead_hann", 48000), ("softclip_os", 48000),   # softclip_os: #25
                                    ("lookahead_hann", 44100)])                        # 44.1 kHz: #37
 def test_plugin_holds_ceiling_on_16x(tmp_path, tp, fs):
-    items = C.normalise(C.load_fixtures(os.path.join(ROOT, "fixtures", "corpus")))
+    items = M.normalise(M.load_fixtures())
     r = Fraction(fs, 48000)
     for name, (x, _) in items.items():
         y = x if fs == 48000 else signal.resample_poly(x, r.numerator, r.denominator, axis=0)
