@@ -1,10 +1,14 @@
 # Known issues and bugs found
 
-Bugs found in the engine, the Python reference and the tooling. Each links to its GitHub issue, which has the full measurements and options. Last checked against the issue tracker on 2026-12-16.
+Bugs found in the engine, the Python reference and the tooling. Each links to its GitHub issue, which has the full measurements and options. Last checked against the issue tracker on 2026-12-19.
 
 ## Open
 
-None. Open follow-up work: #42 (a TP FIR designed per sample rate).
+| # | Issue | Status |
+|---|---|---|
+| [#47](https://github.com/austinatchley/os.limiter/issues/47) | Offline renders: C++ and Python differ over the last samples of a file that stops at full level (TP stage tail) | Open. Offline edge only; the plugin has no end of file |
+
+Open follow-up work: #42 (a TP FIR designed per sample rate).
 
 Not bugs, but still open: #8 (what is needed before the Python reference can be retired: owner decisions), #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
 
@@ -18,6 +22,7 @@ Not bugs, but still open: #8 (what is needed before the Python reference can be 
 | [#5](https://github.com/austinatchley/os.limiter/issues/5) | Leaderboard order of exact ties depended on numpy's sort | Stable sort (PR #15) |
 | [#37](https://github.com/austinatchley/os.limiter/issues/37) | Default over the ceiling at 44.1 kHz (-0.566 dBTP): the TP FIR is designed for 48 kHz | Below 48 kHz the HF guard's corner is 17 kHz instead of 19 kHz (`tp.hf_hz` 0 = automatic). Worst now -0.607, 0/165 over; 48 kHz and up unchanged. A TP FIR per sample rate is the follow-up |
 | [#2](https://github.com/austinatchley/os.limiter/issues/2) | `lf_tracked` measured its first half-period from stream start, not a zero crossing | `window.sign_start` is now on by default: the first half-period is measured crossing to crossing. Changes at most the first ~0.6 s, by -93 dBFS or less; `window.sign_start=0` restores the old start-up |
+| [#44](https://github.com/austinatchley/os.limiter/issues/44) | Steady tones at fs/4 and fs/6 up to 0.09 dB over the ceiling: the 4x detector reads between-point peaks low (0.17 dB at fs/4) | `tp.interp` 1 (default): the detector adds the parabolic peak around each 4x point. Tone grid 0/84 over at 44.1, 48 and 96 kHz (was 12/84 at 44.1 and 48); corpus worst -0.643 at 48 and 44.1 kHz. `tp.interp=0` restores the plain detector. Details in EXPERIMENTS.md §5 |
 | [#25](https://github.com/austinatchley/os.limiter/issues/25) | `softclip_os` over the ceiling at sample peak | The clip is followed by the `lookahead_hann` stage (PR #28); details below |
 
 ## Fixed (details)
@@ -25,7 +30,7 @@ Not bugs, but still open: #8 (what is needed before the Python reference can be 
 ### #1: true peak over the ceiling at heavy drive
 With the plugin's default sound, the synthetic EDM mix reached -0.547 dBTP on the 16x reference at +12 to +24 dB of Input (7 of 165 points on the corpus grid over -0.6).
 
-**Cause.** The worst peak (6.05 s into mix_edm, a hat transient) gets about 0.7 dB of its height from content above 20 kHz. The 4x detector FIR is flat only to 20 kHz, so it read the peak 0.24 dB low. The HF-adaptive guard exists for exactly this, but it scales with the *RMS* share of energy above 19 kHz over 2 ms. Under heavy bass that share is small, so the guard added too little. Parabolic interpolation between 4x points (tried as `tp.interp`) barely helped (-0.555), which confirms the under-read is not between-point error.
+**Cause.** The worst peak (6.05 s into mix_edm, a hat transient) gets about 0.7 dB of its height from content above 20 kHz. The 4x detector FIR is flat only to 20 kHz, so it read the peak 0.24 dB low. The HF-adaptive guard exists for exactly this, but it scales with the *RMS* share of energy above 19 kHz over 2 ms. Under heavy bass that share is small, so the guard added too little. Parabolic interpolation between 4x points (tried at the time as `tp.interp`) barely helped (-0.555), which confirms the under-read is not between-point error. (A continuous version is now the default for #44, where the error *is* between points.)
 
 **Fix.** `tp.hf_guard_db` default 1.5 -> 2.5 dB. Measured with the plugin's default chain on the 11 normalised fixture signals x Character 0/50/100. Grid A is Input 0/6/12/18/24 dB (165 points); grid B is Input 3/9/13.22/15/21 dB (165 more).
 

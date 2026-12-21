@@ -505,14 +505,17 @@ struct HardClipTP : NoTP {
 
 struct LookaheadHannTP {
     // Causal polyphase TP detector -> sliding min (La) -> Hann FIR (La); audio delayed D+La-1.
+    // interp: 4x points refined by parabolic interpolation (#44). Mirrors tp_detect_causal.
     static constexpr int P = tpfir::kTaps / tpfir::kOS;
-    double guardDb = 0.05, hfGuardDb = 2.5, aHf = 0, eh = 0, et = 0; int La = 24;
+    double guardDb = 0.05, hfGuardDb = 2.5, aHf = 0, eh = 0, et = 0; int La = 24; bool interp = true;
+    double mag[2][tpfir::kOS + 2]{};                  // |u(4n-2)|, |u(4n-1)|, |u(4n)| .. |u(4n+3)| per channel
     Biquad hp[2][2];
     IVec<double> histL, histR, hann, gminHist; int hpos = 0, gpos = 0;
     IVec<double> yDelL, yDelR; int ypos = 0;          // for |y[n-D]| term
     SlidingExtreme<false> smin; DelayLine audio; double prevRaw = 0;
     void prepare(double fs, int, double, const SlotConfig& c) {
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
+        interp = c.get("interp", 1.0) > 0.5;
         aHf = msCoef(c.get("hf_ms", 2.0), fs);
         // HF guard corner: hf_hz 0 = automatic, 19 kHz from 48 kHz up and 17 kHz below, where the
         // 48 kHz-designed TP FIR is flat only to ~18.4 kHz (#37). Matches hf_corner_hz in Python.
@@ -533,17 +536,30 @@ struct LookaheadHannTP {
         audio.prepare(tpfir::kDelay + La - 1);
         reset();
     }
-    void configure(double, double, const SlotConfig& c) {        // RT-safe: guards only (La fixes latency)
+    void configure(double, double, const SlotConfig& c) {        // RT-safe: guards and interp only (La fixes latency)
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
+        interp = c.get("interp", 1.0) > 0.5;
     }
     void reset() {
         std::fill(histL.begin(), histL.end(), 0.0); std::fill(histR.begin(), histR.end(), 0.0);
         std::fill(yDelL.begin(), yDelL.end(), 0.0); std::fill(yDelR.begin(), yDelR.end(), 0.0);
         std::fill(gminHist.begin(), gminHist.end(), 1.0);
         hpos = gpos = ypos = 0; prevRaw = 0; smin.reset(); audio.reset();
+        for (auto& ch : mag) std::fill(std::begin(ch), std::end(ch), 0.0);
         eh = et = 0; for (auto& ch : hp) for (auto& b : ch) b.reset();
     }
     int latency() const { return tpfir::kDelay + La - 1; }
+    // Largest value, within half a 4x step either side of the middle point, of the parabola through three
+    // consecutive |u| points: the 4x grid reads between-point peaks low by up to 0.17 dB at fs/4 (#44).
+    // Never below y1 and continuous in its inputs (no local-maximum test). Mirrors _parabola_peak.
+    static double parabolaPeak(double y0, double y1, double y2) {
+        const double b = 0.5 * (y2 - y0), d = y0 - 2.0 * y1 + y2;
+        double pk = y1;
+        pk = std::max(pk, y1 - 0.5 * b + 0.125 * d);
+        pk = std::max(pk, y1 + 0.5 * b + 0.125 * d);
+        if (d < 0.0 && std::abs(b) <= -0.5 * d) pk = std::max(pk, y1 - 0.5 * b * b / d);
+        return pk;
+    }
     // Returns TP-stage GR in dB; l/r are replaced by the delayed, gain-applied samples.
     double process(double& l, double& r, double ceilingDb) {
         // HF-adaptive guard (see Python LookaheadHannTP)
@@ -561,7 +577,14 @@ struct LookaheadHannTP {
                 int idx = (hpos + j) % P;
                 sl += c * histL[idx]; sr += c * histR[idx];
             }
+            mag[0][k + 2] = std::abs(sl); mag[1][k + 2] = std::abs(sr);
             raw = std::max({raw, std::abs(sl), std::abs(sr)});
+        }
+        if (interp) {
+            for (auto& a : mag) {
+                for (int m = 1; m <= tpfir::kOS; ++m) raw = std::max(raw, parabolaPeak(a[m - 1], a[m], a[m + 1]));
+                a[0] = a[tpfir::kOS]; a[1] = a[tpfir::kOS + 1];
+            }
         }
         double v = std::max(raw, prevRaw); prevRaw = raw;
         // |y[n-D]|
