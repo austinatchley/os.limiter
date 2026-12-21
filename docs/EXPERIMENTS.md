@@ -190,4 +190,4 @@ Character 50:
 - **Costs at every Character:** loudness (up to 1.7 dB), LF gain modulation (up to 6 dB worse), and image wander (up to doubled).
 - **Gains at every Character:** HF gain modulation improves by 1.5–2.9 dB, and the TP stage works less.
 
-**Result.** `raise_db` isn't a useful punch knob on mixes: it mostly trades loudness and LF stability for HF stability. The default is kept. The one setting with a case is Character 100 at `raise_db` 0.5–1.0, a small punch gain on mixes for 0.1–0.5 dB of loudness. That's a listening call, so not changed here.
+**Result.** `raise_db` isn't a useful punch knob on mixes: it mostly trades loudness and LF stability for HF stability. The default is kept. The one setting with a case is Character 100 at `raise_db` 0.5–1.0, a small punch gain on mixes for 0.1–0.5 dB of loudness. Austin listened to it (loudness-matched renders of the corpus at Character 100, 1.3 vs 0.75) and **kept 1.3**. Settled: `raise_db` stays as it is at every Character.
