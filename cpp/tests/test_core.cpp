@@ -8,7 +8,7 @@
 #include <new>
 #include <random>
 
-#include "osl/Limiter.h"
+#include "osl/Offline.h"
 
 static std::atomic<long> gAllocs{0};
 static std::atomic<bool> gCount{false};
@@ -60,18 +60,81 @@ static double tpEstimate(const FV& L, const FV& R) {
     return 20 * std::log10(m);
 }
 
+// One engine setup to test: the default chain with these settings applied.
+struct Variant {
+    std::string name;
+    std::vector<std::string> settings;
+
+    osl::Config config() const {
+        osl::Config cfg;
+        for (const auto& s : settings) cfg.set(s);
+        // Present before prepare(), so the live setSlotParam("linker", "min", ...) below takes effect.
+        if (cfg.linker.type == "correlation" || cfg.linker.type == "mid_weighted") cfg.linker.v["min"] = 0.5;
+        return cfg;
+    }
+    bool holdsCeiling() const { return name != "tp.type=none"; }
+};
+
+// Every registered component swapped into the default chain, plus the options that take another code path.
+static std::vector<Variant> allVariants() {
+    std::vector<Variant> out;
+    for (const auto& c : osl::offline::registry()) {
+        const std::string setting = std::string(c.slot) + ".type=" + c.name;
+        out.push_back({setting, {setting}});
+    }
+    out.push_back({"detector.align=false", {"detector.type=true_peak", "detector.align=false"}});
+    out.push_back({"window.lf_path=1", {"window.lf_path=1"}});
+    return out;
+}
+
+// The registry drives allVariants(), so a component missing from it would go untested.
+static void testRegistryListsEveryComponent() {
+    std::map<std::string, size_t> listed;
+    for (const auto& c : osl::offline::registry()) ++listed[c.slot];
+    CHECK(listed["detector"] == std::variant_size_v<osl::DetectorV>, "registry: detectors");
+    CHECK(listed["linker"] == std::variant_size_v<osl::LinkerV>, "registry: linkers");
+    CHECK(listed["window"] == std::variant_size_v<osl::WindowV>, "registry: windows");
+    CHECK(listed["release"] == std::variant_size_v<osl::ReleaseV>, "registry: releases");
+    CHECK(listed["smoother"] == std::variant_size_v<osl::SmootherV>, "registry: smoothers");
+    CHECK(listed["tp"] == std::variant_size_v<osl::TPV>, "registry: TP stages");
+}
+
+template <class F> static bool throws(F f) {
+    try { f(); } catch (const std::exception&) { return true; }
+    return false;
+}
+
+static void testBadConfigIsAnError() {
+    auto prepareWith = [](const std::vector<std::string>& settings, int block = 512) {
+        osl::Config cfg;
+        for (const auto& s : settings) cfg.set(s);
+        osl::Limiter lim;
+        lim.prepare(48000, block, cfg);
+    };
+    CHECK(!throws([&] { prepareWith({"tp.guard_db=0.1", "smoother.order=3"}); }), "valid settings rejected");
+    CHECK(throws([&] { prepareWith({"tp.gaurd_db=0.1"}); }), "misspelled parameter accepted");
+    CHECK(throws([&] { prepareWith({"linker.type=dual_mono", "linker.min=0.5"}); }), "another component's parameter accepted");
+    CHECK(throws([&] { prepareWith({"charcter=0.5"}); }), "misspelled global accepted");
+    CHECK(throws([&] { prepareWith({"smother.type=none"}); }), "misspelled slot accepted");
+    CHECK(throws([&] { prepareWith({"character=0.5x"}); }), "trailing text after a number accepted");
+    CHECK(throws([&] { prepareWith({}, 0); }), "block size 0 accepted");
+
+    auto merge = [](const char* json) { osl::Config cfg; osl::offline::mergeJson(cfg, osl::Json::parse(json)); };
+    CHECK(!throws([&] { merge(R"({"_doc": "x", "character": 1, "smoother": {"type": "cascade", "order": 3}})"); }), "valid preset rejected");
+    CHECK(throws([&] { merge(R"({"charcter": 1})"); }), "preset: misspelled global accepted");
+    CHECK(throws([&] { merge(R"({"smother": {"type": "none"}})"); }), "preset: misspelled slot accepted");
+    CHECK(throws([&] { merge(R"({"character": "1"})"); }), "preset: text for a number accepted");
+}
+
 int main() {
+    testRegistryListsEveryComponent();
+    testBadConfigIsAnError();
+
     const int N = 48000 * 3;
     auto x = testSignal(N, 1);
-    const char* combos[][2] = {{"smoother.type", "cascade"}, {"smoother.type", "slew_jerk"}, {"smoother.type", "smoothstep"},
-                               {"release.type", "crest"}, {"release.type", "one_pole"}, {"detector.type", "slope_predict"},
-                               {"window.type", "fixed"}, {"linker.type", "dual_mono"}, {"window.type", "note"},
-                               {"detector.type", "bass_aware"}, {"detector.type", "true_peak"}, {"detector.align", "false"},
-                               {"tp.type", "hard_clip"}, {"tp.type", "softclip_os"}};
-    for (auto& kv : combos) {
-        osl::Config cfg;
-        if (std::string(kv[0]) == "detector.align") cfg.set("detector.type=true_peak");   // align=false variant
-        cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
+    const std::vector<Variant> variants = allVariants();
+    for (const auto& variant : variants) {
+        const osl::Config cfg = variant.config();
         // 1) block-size invariance
         FV refL, refR;
         { osl::Limiter lim; lim.prepare(48000, 4096, cfg); render(lim, x, 4096, refL, refR); }
@@ -79,7 +142,7 @@ int main() {
             osl::Limiter lim; lim.prepare(48000, 4096, cfg);
             FV L, R; render(lim, x, bs, L, R);
             double md = 0; for (int i = 0; i < N; ++i) md = std::max(md, static_cast<double>(std::abs(L[i] - refL[i]) + std::abs(R[i] - refR[i])));
-            CHECK(md == 0.0, (std::string("block-size invariance ") + kv[1] + " bs=" + std::to_string(bs)).c_str());
+            CHECK(md == 0.0, ("block-size invariance " + variant.name + " bs=" + std::to_string(bs)).c_str());
         }
         // 2) zero allocations on the audio path, incl. live parameter changes
         osl::Limiter lim; lim.prepare(48000, 512, cfg);
@@ -91,7 +154,7 @@ int main() {
             lim.process(L.data(), R.data(), 512);
         }
         gCount = false;
-        CHECK(gAllocs == 0, (std::string("allocations on audio thread: ") + std::to_string(gAllocs.load()) + " " + kv[1]).c_str());
+        CHECK(gAllocs == 0, (std::string("allocations on audio thread: ") + std::to_string(gAllocs.load()) + " " + variant.name).c_str());
     }
     // 3) ceiling + finiteness under heavy random automation
     {
@@ -111,13 +174,9 @@ int main() {
     }
     // 4) hostile input (#12): NaN/inf bursts, DC, an over-full-scale square, denormals, silence.
     //    Output stays finite, the sample peak stays under the ceiling, and audio recovers after a burst.
-    for (auto& kv : combos) {
-        osl::Config cfg;
-        if (std::string(kv[0]) == "detector.align") cfg.set("detector.type=true_peak");
-        cfg.set(std::string(kv[0]) + "=" + kv[1]); cfg.linker.v["min"] = 0.5;
-        const bool clipper = std::string(kv[1]) == "hard_clip";
+    for (const auto& variant : variants) {
+        const osl::Config cfg = variant.config();
         osl::Limiter lim; lim.prepare(48000, 512, cfg);
-        const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
         struct Seg { const char* name; int blocks; float (*gen)(long); };
         const Seg segs[] = {
             {"music", 40, [](long i) { return float(1.8 * std::sin(2 * 3.141592653589793 * 55 * static_cast<double>(i) / 48000.0)); }},
@@ -130,7 +189,6 @@ int main() {
             {"denormals", 40, [](long i) { return (i % 2 ? 1.0f : -1.0f) * 1e-41f; }},
             {"silence", 40, [](long) { return 0.0f; }},
         };
-        (void)nan; (void)inf;
         FV L(512), R(512);
         for (auto& sg : segs) {
             bool finite = true; double pk = 0, tail = 0;
@@ -143,9 +201,9 @@ int main() {
                     if (b == sg.blocks - 1) tail = std::max(tail, static_cast<double>(std::abs(L[i])));
                 }
             }
-            const std::string tag = std::string(kv[1]) + ": " + sg.name;
+            const std::string tag = variant.name + ": " + sg.name;
             CHECK(finite, ("non-finite output, " + tag).c_str());
-            if (!clipper) CHECK(20 * std::log10(pk + 1e-30) <= -0.6 + 1e-4, ("sample peak over the ceiling, " + tag).c_str());
+            if (variant.holdsCeiling()) CHECK(20 * std::log10(pk + 1e-30) <= -0.6 + 1e-4, ("sample peak over the ceiling, " + tag).c_str());
             if (std::string(sg.name).rfind("music after", 0) == 0)
                 CHECK(20 * std::log10(tail + 1e-30) > -3.0, ("audio did not recover, " + tag).c_str());
         }

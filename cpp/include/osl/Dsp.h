@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -24,7 +25,15 @@ inline double dbOver(double a, double thrDb) { return std::max(0.0, 20.0 * std::
 struct SlotConfig {
     std::string type;
     std::map<std::string, double> v;
-    double get(const std::string& k, double def) const { auto it = v.find(k); return it == v.end() ? def : it->second; }
+    // Set only while Limiter::prepare runs: collects the names the component asks for, so an override
+    // it never reads (a typo) can be reported. Null on the audio thread.
+    std::set<std::string>* namesRead = nullptr;
+
+    double get(const std::string& k, double def) const {
+        if (namesRead) namesRead->insert(k);
+        auto it = v.find(k);
+        return it == v.end() ? def : it->second;
+    }
 };
 
 // std::vector indexed by a signed integer. Sample positions, ring indexes and channels are int or

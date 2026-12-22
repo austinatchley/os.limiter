@@ -31,6 +31,19 @@ using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
 using SmootherV = std::variant<CascadeSmoother, NoSmoother, SlewJerkSmoother, ShapedSmoother<0>, ShapedSmoother<1>>;
 using TPV       = std::variant<LookaheadHannTP, NoTP, HardClipTP, SoftClipOSTP>;
 
+// The whole of `text` as a number; "12abc" and "" are errors, unlike with std::stod.
+inline double parseNumber(const std::string& name, const std::string& text) {
+    size_t used = 0;
+    double value = 0;
+    try {
+        value = std::stod(text, &used);
+    } catch (const std::exception&) {
+        used = 0;
+    }
+    if (used == 0 || used != text.size()) throw std::runtime_error(name + ": not a number: '" + text + "'");
+    return value;
+}
+
 struct Config {
     double inputGainDb = 0, ceilingDb = -0.6, headroomDb = 0.3, character = 0.5;
     SlotConfig detector{"peak", {}}, linker{"correlation", {}}, window{"lf_tracked", {}},
@@ -43,16 +56,21 @@ struct Config {
         std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
         auto dot = k.find('.');
         if (dot == std::string::npos) {
-            double d = std::stod(v);
-            if (k == "input_gain_db") inputGainDb = d; else if (k == "ceiling_db") ceilingDb = d;
-            else if (k == "headroom_db") headroomDb = d; else if (k == "character") character = d;
-            else throw std::runtime_error("unknown key " + k);
+            setGlobal(k, parseNumber(k, v));
             return;
         }
         SlotConfig* s = slot(k.substr(0, dot));
         std::string p = k.substr(dot + 1);
         if (p == "type") { if (v != s->type) { s->type = v; s->v.clear(); } }
-        else s->v[p] = v == "true" ? 1.0 : v == "false" ? 0.0 : std::stod(v);   // JSON booleans, as in Python
+        else s->v[p] = v == "true" ? 1.0 : v == "false" ? 0.0 : parseNumber(k, v);   // JSON booleans, as in Python
+    }
+    // A setting of the whole chain, as opposed to one slot's parameter.
+    void setGlobal(const std::string& name, double value) {
+        if (name == "input_gain_db") inputGainDb = value;
+        else if (name == "ceiling_db") ceilingDb = value;
+        else if (name == "headroom_db") headroomDb = value;
+        else if (name == "character") character = value;
+        else throw std::runtime_error("unknown key " + name);
     }
     SlotConfig* slot(const std::string& n) {
         if (n == "detector") return &detector;
@@ -73,7 +91,10 @@ template <class V> V makeVariant(const std::string& type, const std::map<std::st
 
 class Limiter {
 public:
-    void prepare(double fs, int maxBlock, const Config& cfg) {   // may allocate; call off the audio thread
+    // May allocate; call off the audio thread. Throws on a block size below 1, an unknown component type
+    // or a parameter the chosen component does not have.
+    void prepare(double fs, int maxBlock, const Config& cfg) {
+        if (maxBlock < 1) throw std::runtime_error("block size must be at least 1, got " + std::to_string(maxBlock));
         cfg_ = cfg; fs_ = fs; maxBlock_ = maxBlock;
         double ch = std::clamp(cfg.character, 0.0, 1.0);
         det_ = makeVariant<DetectorV>(cfg.detector.type, {{"peak", [] { return DetectorV{PeakDetector{}}; }},
@@ -100,9 +121,22 @@ public:
                                              {"none", [] { return TPV{NoTP{}}; }},
                                              {"hard_clip", [] { return TPV{HardClipTP{}}; }},
                                              {"softclip_os", [] { return TPV{SoftClipOSTP{}}; }}});
-        auto prep = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, sc); }, var); };
-        prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
-        prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);
+        auto prep = [&](const char* slot, auto& var, const SlotConfig& sc) {
+            std::set<std::string> known;
+            SlotConfig recording = sc;
+            recording.namesRead = &known;
+            std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, recording); }, var);
+            for (const auto& param : sc.v)
+                if (known.count(param.first) == 0)
+                    throw std::runtime_error("unknown parameter " + std::string(slot) + "." + param.first + " (" +
+                                             slot + ".type=" + sc.type + ")");
+        };
+        prep("detector", det_, cfg.detector);
+        prep("linker", lnk_, cfg.linker);
+        prep("window", win_, cfg.window);
+        prep("release", rel_, cfg.release);
+        prep("smoother", smo_, cfg.smoother);
+        prep("tp", tp_, cfg.tp);
         blk_.prepare(maxBlock);
         inGain_ = inGainTarget_ = std::pow(10.0, cfg.inputGainDb / 20.0);
         gainSmooth_ = std::exp(-1.0 / (0.020 * fs));   // 20 ms input-gain glide

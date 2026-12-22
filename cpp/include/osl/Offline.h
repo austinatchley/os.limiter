@@ -55,21 +55,31 @@ inline const std::vector<ComponentInfo>& registry() {
     return r;
 }
 
-// merge_config(cfg, json): "_" keys skipped; a slot whose type changes starts from the new
-// dict's params only; otherwise params update in place.
+// Merge a preset (nested JSON) into cfg. "_" keys are comments. A slot whose type changes starts from the
+// new object's params only; otherwise params update in place. Unknown keys and wrong value types throw
+// (a slot parameter the component does not have is reported later, by Limiter::prepare).
 inline void mergeJson(Config& cfg, const Json& j) {
-    for (auto& [k, v] : j.obj) {
-        if (!k.empty() && k[0] == '_') continue;
-        if (v.type == Json::Object) {
-            SlotConfig* s = nullptr;
-            try { s = cfg.slot(k); } catch (...) { continue; }   // unknown nested keys are ignored, as in Python
-            if (v.has("type") && v["type"].str != s->type) { s->type = v["type"].str; s->v.clear(); }
-            for (auto& [pk, pv] : v.obj) if (pk != "type") s->v[pk] = pv.asNumber();
-        } else if (v.type == Json::Number || v.type == Json::Bool) {
-            double d = v.asNumber();
-            if (k == "input_gain_db") cfg.inputGainDb = d; else if (k == "ceiling_db") cfg.ceilingDb = d;
-            else if (k == "headroom_db") cfg.headroomDb = d; else if (k == "character") cfg.character = d;
+    auto number = [](const std::string& name, const Json& value) {
+        if (value.type != Json::Number && value.type != Json::Bool) throw std::runtime_error(name + ": expected a number");
+        return value.asNumber();
+    };
+    for (const auto& [key, value] : j.obj) {
+        if (!key.empty() && key[0] == '_') continue;
+        if (value.type != Json::Object) {
+            cfg.setGlobal(key, number(key, value));
+            continue;
         }
+        SlotConfig* slot = cfg.slot(key);
+        if (value.has("type")) {
+            const Json& type = value["type"];
+            if (type.type != Json::String) throw std::runtime_error(key + ".type: expected a component name");
+            if (type.str != slot->type) {
+                slot->type = type.str;
+                slot->v.clear();
+            }
+        }
+        for (const auto& [param, paramValue] : value.obj)
+            if (param != "type") slot->v[param] = number(key + "." + param, paramValue);
     }
 }
 

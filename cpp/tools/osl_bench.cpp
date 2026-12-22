@@ -280,6 +280,7 @@ int main(int argc, char** argv) {
                     }
             } else if (mode == "grid") {
                 Json g = Json::load(grid);
+                for (auto& entry : g.obj) if (entry.first.rfind("_", 0) != 0) b.slot(entry.first);   // throws on an unknown slot
                 std::vector<std::pair<std::string, const Json*>> slots;
                 for (auto* slot : kSlots) if (g.has(slot)) slots.push_back({slot, &g[slot]});
                 std::vector<size_t> ix(slots.size(), 0);

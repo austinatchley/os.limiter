@@ -29,7 +29,7 @@ Every `[slot]` holds a swappable component:
 
 **Adding a variant:**
 
-1. Write it in `cpp/include/osl/Components.h` and add it to the slot's `std::variant` in `Limiter.h` (and to the registry in `Offline.h`). It's then available to presets, `osl_process` and `osl_bench`.
+1. Write it in `cpp/include/osl/Components.h` and add it to the slot's `std::variant` in `Limiter.h` (and to the registry in `Offline.h`, which is also the list `osl_tests` runs; it fails if they disagree). It's then available to presets, `osl_process` and `osl_bench`.
 2. Benchmark it (`osl_bench ofat --iso`, `osl_bench preset ... --iso`) and listen.
 3. Keep the default sound unchanged unless that is the decision: `tests/test_parity.py` compares every combination with the stored renders in `fixtures/reference`. A variant that doesn't earn its place is recorded in `docs/EXPERIMENTS.md`, not kept.
 

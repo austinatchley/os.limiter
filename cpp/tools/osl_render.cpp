@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
         Wav in = readAudio(argv[1]);
         osl::Config cfg; int block = 512;
         for (int i = 3; i < argc; ++i) {
-            if (!std::strcmp(argv[i], "--block") && i + 1 < argc) block = std::atoi(argv[++i]);
+            if (!std::strcmp(argv[i], "--block") && i + 1 < argc) block = static_cast<int>(osl::parseNumber("--block", argv[++i]));
             else cfg.set(argv[i]);
         }
         const size_t ch = static_cast<size_t>(in.ch), n = in.d.size() / ch;
