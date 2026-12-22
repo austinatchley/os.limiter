@@ -102,7 +102,7 @@ void OsLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     lastChar_ = -1; lastGain_ = lastCeil_ = -1000; lastLink_ = -1;
     setLatencySamples(active_->latency());
     out_.prepare(fs_);
-    loud_.prepare(fs_); tpMeter_.reset();    // identical for every engine variant (TP stage only)
+    loud_.prepare(fs_); tpMeter_.prepare(fs_);    // identical for every engine variant (TP stage only)
 }
 
 void OsLimiterProcessor::parameterChanged(const juce::String&, float) { triggerAsyncUpdate(); }

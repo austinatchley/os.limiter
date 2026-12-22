@@ -2,7 +2,8 @@
 generated from here: python tools/tpfir.py
 
 kH is the 48 kHz design (4x): used at 48 kHz, at rates without their own design, at every rate with
-`tp.fir=0`, and by the plugin's TP meter. RATE_DESIGNS (#42, the default, `tp.fir=1`) are designed at the session rate: 4x flat to 20 kHz at
+`tp.fir=0`, and by the plugin's TP meter everywhere but 44.1 kHz (METER_TAPS_44100).
+RATE_DESIGNS (#42, the default, `tp.fir=1`) are designed at the session rate: 4x flat to 20 kHz at
 44.1 kHz (the 48 kHz design is flat only to ~18.4 kHz there, #37), and 2x from 88.2 kHz up, with the
 48 kHz design's band edges scaled to the rate (half the arithmetic). The scaling matters: a 2x FIR flat
 only to 20 kHz under-reads ultrasonic content and lets it over the ceiling.
@@ -29,6 +30,16 @@ def tp_fir(os_=OS, taps=TAPS):
 #   44.1 kHz 4x 160: ripple 0.0045 dB, images <= -66 dB (the 48 kHz design: 0.003 dB, -69 dB)
 #   88.2-192 kHz 2x 48: ripple 0.0031 dB to 20/48 fs (36.75 kHz at 88.2), images <= -68 dB
 RATE_DESIGNS = {44100: (4, 160, 20000), **{fs: (2, 48, fs * 20 / 48) for fs in (88200, 96000, 176400, 192000)}}
+
+
+# The TP meter at 44.1 kHz: the same band edges with more taps (ripple 0.0013 dB). A meter has no latency to
+# keep low, and the limiter's 0.0045 dB ripple would take it past its accuracy limit at fs/4.
+METER_TAPS_44100 = 192
+
+
+def meter_fir_44100():
+    os_, _, edge = RATE_DESIGNS[44100]
+    return signal.remez(METER_TAPS_44100, [0, edge, 44100 - edge, 44100 * os_ / 2], [1, 0], fs=44100 * os_) * os_
 
 
 def rate_fir(fs):
@@ -64,6 +75,8 @@ def emit_header(path):
                 "    if (perRate)\n"
                 "        for (const Design& d : kRateDesigns) if (d.rate == rate) return d;\n"
                 "    return kShipped;\n}\n")
+        f.write("// The TP meter's FIR at 44.1 kHz (4x, more taps than the limiter's).\n" + _array("kHMeter_44100", meter_fir_44100()))
+        f.write(f"constexpr Design kMeter44100{{44100, {OS}, {METER_TAPS_44100}, {delay(OS, METER_TAPS_44100)}, kHMeter_44100}};\n")
         f.write("}}\n")
 
 
