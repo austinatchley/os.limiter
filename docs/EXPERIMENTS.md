@@ -49,7 +49,7 @@ At Character 0, the LF path takes sub_h3 from -36.2 to -55.4 for +0.07 dB of dri
 
 Across **990 renders** of the default chain, no output sample exceeded the ceiling: 6 sample rates × 11 signals × Input 0/6/12/18/24 dB × Character 0/50/100, C++ engine, `experiments/rates_grid.py`. The worst sample peak is -0.650 dBFS, which is the ceiling minus `guard_db`. Hostile input (NaN, inf, full-scale square) is already covered by `osl_tests` §4. A backstop would never engage with the default sound, so it would add nothing. It could still matter for `tp.type=none`, which has no ceiling by design.
 
-## 4. TP oversampling by sample rate (libebur128): measured, not ported
+## 4. TP oversampling by sample rate (libebur128): measured, adopted with a wider FIR (#42)
 
 **C++ engine, default chain, worst 16x true peak over the grid above:**
 
@@ -89,38 +89,59 @@ Across **990 renders** of the default chain, no output sample exceeded the ceili
 
 **Caveat.** These rates come from resampling the 48 kHz corpus, so there is no content above 24 kHz. Real 96 kHz recordings can have ultrasonic energy, which the 2x FIR would treat differently.
 
-### #42: a TP FIR designed per sample rate (opt-in `tp.fir=1`)
+### #42: a TP FIR designed per sample rate (`tp.fir=1`): now the default
 
-`tools/tpfir.py` now designs a table, and `TpFir.h` carries it; `lookahead_hann` picks the design for the session rate in `prepare()` when `tp.fir=1`. Each design is flat to 20 kHz at its own rate: **44.1 kHz** 4x, 160 taps (ripple 0.0045 dB, images ≤ −66 dB; the 48 kHz design read at 44.1 kHz is 0.64 dB down at 20 kHz); **88.2–192 kHz** 2x, 16 taps (ripple ≤ 0.0011 dB, images ≤ −78 dB). Other rates, and `tp.fir=0` (the default), use the shipped 48 kHz design, so the default output is unchanged (every stored render nulls exactly). With a FIR flat to 20 kHz at 44.1 kHz the HF guard keeps its 19 kHz corner there (17 kHz is only needed for the 48 kHz design).
+`tools/tpfir.py` designs a table, `TpFir.h` carries it, and `lookahead_hann` picks the design for the session rate in `prepare()`. `tp.fir=0` uses the 48 kHz design at every rate, as before; rates without their own design also use it.
 
-C++ engine, plugin default chain, `python tools/rates_grid.py` (11 signals × Input 0/6/12/18/24 × Character 0/50/100 = 165 points per row), worst 16x true peak; realtime on mix_edm at +12 dB, best of 7, single core:
+| rate | design | flat to | ripple | images | multiply-adds per sample (stereo) |
+|---|---|---|---|---|---|
+| 44.1 kHz | 4x, 160 taps | 20 kHz | 0.0045 dB | ≤ −66 dB | 320 (was 192) |
+| 48 kHz | 4x, 96 taps, unchanged | 20 kHz | 0.003 dB | ≤ −69 dB | 192 |
+| 88.2–192 kHz | 2x, 48 taps | 20/48 of the rate (36.75 kHz at 88.2) | 0.0031 dB | ≤ −68 dB | 96 (was 192) |
+
+At 44.1 kHz the 48 kHz design is 0.64 dB down at 20 kHz. With a FIR flat to 20 kHz the HF guard keeps its 19 kHz corner there (17 kHz is only needed for the 48 kHz design).
+
+**The first 2x design went over the ceiling and was replaced.** It had 16 taps and was flat only to 20 kHz. The grid that cleared it was the 48 kHz corpus resampled, with nothing above 24 kHz (the caveat above). When it was made the default, the C++ test on full-band noise failed, and the 16x reference meter confirmed it. White noise, with and without a 50 Hz sine, 3 seeds, Input +6/+18, Character 50, worst 16x true peak:
+
+| detector | multiply-adds | 88.2 kHz | 96 kHz | 176.4 kHz | 192 kHz | over (with 0.3–0.45 fs tones) |
+|---|---|---|---|---|---|---|
+| 4x 96 (`fir=0`) | 192 | −1.044 | −0.998 | −1.045 | −1.149 | 0/176 |
+| 2x 16, flat to 20 kHz (first design) | 32 | **−0.280** | **−0.255** | **−0.189** | **−0.300** | 34/176 |
+| 2x 32, flat to 0.375 fs | 64 | −0.747 | −0.725 | **−0.573** | −0.738 | 2/176 |
+| 4x 48, flat to 0.333 fs | 96 | **−0.552** | **−0.539** | **−0.432** | **−0.506** | 8/176 |
+| 4x 64, flat to 0.375 fs | 128 | −0.820 | −0.824 | −0.646 | −0.820 | 0/176 |
+| **2x 48, flat to 0.417 fs (adopted)** | 96 | −0.980 | −0.892 | −0.933 | −1.060 | 0/176 |
+
+How far the FIR is flat matters more than how many points it computes. `tests/test_ceiling_corpus.py` now runs full-band noise at every rate; four of its six rates fail with the first design.
+
+C++ engine, plugin default chain, `python tools/rates_grid.py --variant fir48k=tp.fir=0 --variant default=` (11 signals × Input 0/6/12/18/24 × Character 0/50/100 = 165 points per row), worst 16x true peak; realtime on mix_edm at +12 dB, best of 7, single core:
 
 | rate | `tp.fir` | worst 16x TP | over | loudness vs `fir=0`: mean / worst | realtime | latency |
 |---|---|---|---|---|---|---|
-| 44.1 kHz | 0 | −0.643 | 0/165 | | x50 | 33 |
-| 44.1 kHz | 1 | −0.640 | 0/165 | +0.010 / +0.158 LU | x39 | 41 |
-| 48 kHz | 0 = 1 | −0.643 | 0/165 | identical | x46 | 35 |
-| 88.2 kHz | 0 | −0.646 | 0/165 | | x23 | 55 |
-| 88.2 kHz | 1 | −0.647 | 0/165 | +0.0004 / +0.008 LU | x34 | 47 |
-| 96 kHz | 0 | −0.647 | 0/165 | | x22 | 59 |
-| 96 kHz | 1 | −0.650 | 0/165 | +0.0003 / +0.008 LU | x35 | 51 |
-| 176.4 kHz | 0 | −0.650 | 0/165 | | x10 | 99 |
-| 176.4 kHz | 1 | −0.650 | 0/165 | +0.0004 / +0.006 LU | x14 | 91 |
-| 192 kHz | 0 | −0.650 | 0/165 | | x9 | 107 |
-| 192 kHz | 1 | −0.651 | 0/165 | +0.0004 / +0.006 LU | x13 | 99 |
+| 44.1 kHz | 0 | −0.643 | 0/165 | | x44 | 33 |
+| 44.1 kHz | 1 | −0.640 | 0/165 | +0.010 / +0.158 LU | x34 | 41 |
+| 48 kHz | 0 = 1 | −0.643 | 0/165 | identical | x40 | 35 |
+| 88.2 kHz | 0 | −0.646 | 0/165 | | x21 | 55 |
+| 88.2 kHz | 1 | −0.647 | 0/165 | +0.0001 / −0.002 LU | x26 | 55 |
+| 96 kHz | 0 | −0.647 | 0/165 | | x19 | 59 |
+| 96 kHz | 1 | −0.648 | 0/165 | +0.0001 / −0.002 LU | x24 | 59 |
+| 176.4 kHz | 0 | −0.650 | 0/165 | | x9 | 99 |
+| 176.4 kHz | 1 | −0.648 | 0/165 | +0.0001 / −0.003 LU | x11 | 99 |
+| 192 kHz | 0 | −0.650 | 0/165 | | x8 | 107 |
+| 192 kHz | 1 | −0.648 | 0/165 | +0.0001 / −0.002 LU | x9 | 107 |
 
 At 44.1 kHz the loudness comes from the HF corner, not the FIR, and the FIR is what makes the 19 kHz corner safe:
 
-| 44.1 kHz | worst 16x TP | loudness vs default: mean / worst |
+| 44.1 kHz | worst 16x TP | loudness vs `fir=0`: mean / worst |
 |---|---|---|
-| default (`fir=0`, corner 17 kHz) | −0.643 | |
+| `fir=0` (corner 17 kHz) | −0.643 | |
 | `fir=1` (corner 19 kHz) | −0.640 | +0.010 / +0.158 LU |
 | `fir=1`, `hf_hz=17000` | −0.641 | −0.003 / −0.058 LU |
 | `fir=0`, `hf_hz=19000` | −0.615 | +0.014 / +0.218 LU |
 
-The #37 overshoot (`fir=0` at 19 kHz) no longer goes over since the interpolation of #44, but its margin is 0.015 dB against 0.040 with `fir=1`. Steady tones (fs/4, 0.99 fs/4, fs/6, fs/8, 9 and 15 kHz × 7 phases × +6/+12 dB, `tests/test_ceiling_corpus.py`): worst −0.640 at 44.1 kHz with `fir=1` (−0.647 with `fir=0`); at 88.2–192 kHz the 2x designs read within 0.005 dB of the 4x one (worst −0.724, −0.731, −0.764), so the parabolic interpolation covers 2x's larger between-point loss (up to 0.69 dB at fs/4).
+**How different it sounds at 44.1 kHz** (loudness matched, the most affected setting of each clip): the difference is −34 dB relative to the music on hats, −50 on snare, −52 on vocal, −61 on mix_edm and −63 on mix_acoustic.
 
-**Result.** Opt-in and measured; not listened to. `fir=1` keeps the ceiling at every rate with margin equal or better, runs 1.4–1.6x faster from 88.2 kHz up and 22 % slower at 44.1 kHz (160 taps against 96), and at 44.1 kHz is up to 0.16 LU louder at one grid point (0.010 LU on average) because the guard corner moves back to 19 kHz. Making it the default changes the sound at every rate except 48 kHz, so it needs a listen at 44.1 kHz first (#42).
+**Result.** Adopted as the default by Austin, December 2026, after 44.1 kHz listening renders were made. 48 kHz is unchanged. 44.1 kHz costs about 23 % of the engine's speed and 8 samples of latency (41, 0.93 ms); from 88.2 kHz up the engine runs 1.1–1.3x faster at the same latency.
 
 ## 5. True-peak overs on pure tones at fs/4 and fs/6 (issue #44): interpolation adopted
 

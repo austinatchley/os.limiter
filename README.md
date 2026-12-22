@@ -23,7 +23,7 @@ Every `[slot]` holds a swappable component:
 | window | ★`lf_tracked` (wavelength-aware hold; opt-in `lf_path=1` adds an x42-dpl-style 500 Hz low-passed path held 16 ms), `fixed`, `note`, `none` |
 | release | ★`one_pole`, `dual` (fast + sustain), `crest` (program-dependent) |
 | smoother | ★`cascade` order 3 (critically damped, C²), `cascade` 1–2, `smoothstep`, `raised_cosine`, `slew_jerk`, `none` |
-| tp | ★`lookahead_hann` (opt-in `fir=1`: detector FIR designed for the session rate, 4x at 44.1 kHz and 2x from 88.2 kHz up), `none`; plus `softclip_os` (clips at 4x, then `lookahead_hann`) and `hard_clip` (for comparison) |
+| tp | ★`lookahead_hann` (detector FIR designed for the session rate: 4x at 44.1 and 48 kHz, 2x from 88.2 kHz up; `fir=0`: the 48 kHz design at every rate), `none`; plus `softclip_os` (clips at 4x, then `lookahead_hann`) and `hard_clip` (for comparison) |
 
 `cpp/build/osl_bench list` prints them all with one-line descriptions. The plugin's dev switches expose smoother, release and window.
 
@@ -146,7 +146,7 @@ WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 a
 | Stereo Link | Auto (correlation, 50–100 %), Dual Mono, Full |
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
 
-Latency is 35 samples (0.73 ms) at 48 kHz, the same for every engine variant.
+Latency is 35 samples (0.73 ms) at 48 kHz, 41 (0.93 ms) at 44.1 kHz and 59 (0.61 ms) at 96 kHz. The dev switches for the `true_peak` detector and the `softclip_os` TP stage add 10 and 20 samples.
 
 ## Presets and A/B
 

@@ -176,6 +176,15 @@ int main() {
             CHECK(tpEstimate(A, B) <= -0.6 + 0.01, ("TP estimate over the ceiling, " + tag).c_str());
         }
     }
+    // 6) the default TP FIR is the one designed for the session rate (#42); tp.fir=0 keeps the 48 kHz one.
+    for (const auto& [fs, def, old] : {std::tuple{44100.0, 41, 33}, {48000.0, 35, 35}, {96000.0, 59, 59}}) {
+        for (bool perRate : {true, false}) {
+            osl::Config cfg; if (!perRate) cfg.set("tp.fir=0");
+            osl::Limiter lim; lim.prepare(fs, 1024, cfg);
+            CHECK(lim.latency() == (perRate ? def : old), ("TP FIR latency " + std::to_string(lim.latency()) + " @ " +
+                                                            std::to_string(static_cast<int>(fs)) + (perRate ? ", default" : ", fir=0")).c_str());
+        }
+    }
     std::printf(failures ? "%d FAILURES\n" : "all C++ tests passed\n", failures);
     return failures ? 1 : 0;
 }

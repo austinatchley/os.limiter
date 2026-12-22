@@ -8,9 +8,7 @@ Bugs found in the engine, the (retired) Python reference and the tooling. Each l
 |---|---|---|
 | — | none | |
 
-Open follow-up work: #42 (a TP FIR designed per sample rate): built as opt-in `tp.fir=1`, measured in `docs/EXPERIMENTS.md` §4; the default is the owner's decision.
-
-Not bugs, but still open: #12 (remaining DSP quality checks), #13 and #21 (limiter comparison and the experiments it suggested), #14 (tracking).
+Not a bug, but still open: #14 (tracking).
 
 ## Closed
 
@@ -19,6 +17,7 @@ A file that stops at full level differed between the two implementations over it
 
 | # | Issue | How it was closed |
 |---|---|---|
+| [#42](https://github.com/austinatchley/os.limiter/issues/42) | TP FIR designed for 48 kHz at every rate | Designed per sample rate, now the default. The first 88.2–192 kHz design went up to 0.42 dB over on full-band noise and was replaced before it became the default (`docs/EXPERIMENTS.md` §4) |
 | [#1](https://github.com/austinatchley/os.limiter/issues/1) | True peak over the ceiling at heavy drive | `tp.hf_guard_db` 1.5 -> 2.5 (PR #23); details below |
 | [#3](https://github.com/austinatchley/os.limiter/issues/3) | `bench --iso` reported a `drive_db` that was never rendered | The bench now reports the gain the output was rendered with (PR #15) |
 | [#4](https://github.com/austinatchley/os.limiter/issues/4) | Character 100 could not reach -9 LUFS on the EDM mix | Answered: the retuned default reaches -9 LUFS at every Character; a plateau at very high drive is inherent to peak limiting |
