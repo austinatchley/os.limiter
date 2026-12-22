@@ -4,6 +4,8 @@ A component-based mastering limiter. The DSP is a header-only C++17 engine (`cpp
 
 ![plugin](docs/plugin_ui.png)
 
+Why it works the way it does, and what that costs: [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md).
+
 ## The idea in one diagram
 
 ```
