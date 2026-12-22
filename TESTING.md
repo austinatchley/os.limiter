@@ -202,7 +202,7 @@ Bounce 3 masters and check them with **an independent meter**, not this code:
 
 ## D. Known open items
 
-1. The TP interpolator is designed for a 48 kHz base rate. At 44.1 kHz its flat passband ends at ~19.8 kHz, and the HF guard compensates. A per-rate FIR table would be cleaner.
+1. The TP stage's interpolator is designed per sample rate (#42), but the plugin's TP meter still uses the 48 kHz design at every rate. At 44.1 kHz it reads 0.64 dB low at 20 kHz.
 2. The dual release has not shown value on 6–8 s synthetic clips. Judge it on full-length real mixes (`recommended_dual`).
 3. `slope_predict` costs ~2 dB of drive at equal loudness; it needs tuning before it can compete.
 4. The synthetic corpus can't replace real material. **Treat the current rankings as provisional until A3 has been run with your mixes and stems.**

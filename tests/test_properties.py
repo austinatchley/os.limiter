@@ -122,14 +122,16 @@ def test_tp_fir_header_is_generated_from_design():
     assert not arrays
 
 
-def test_rate_designs_are_flat_to_20k():
-    """#42: each per-rate design is flat to 20 kHz at its own rate, within the shipped design's ripple
-    budget (0.01 dB, far inside the TP stage's 0.05 dB guard)."""
+def test_rate_designs_are_flat():
+    """#42: each per-rate design is flat to its band edge, within the 48 kHz design's ripple budget
+    (0.01 dB, far inside the TP stage's 0.05 dB guard). The edge is 20 kHz at 44.1 kHz and scales with the
+    rate from 88.2 kHz up, or ultrasonic content is under-read."""
     from scipy import signal
     sys.path.insert(0, os.path.join(M.ROOT, "tools"))
     from tpfir import RATE_DESIGNS, rate_fir
-    f = np.linspace(20, 20000, 2000)
-    for fs, (os_, _) in RATE_DESIGNS.items():
+    for fs, (os_, _, edge) in RATE_DESIGNS.items():
+        assert edge >= max(20000, 0.4 * fs), fs
+        f = np.linspace(20, edge, 2000)
         H = np.abs(signal.freqz(rate_fir(fs), worN=2 * np.pi * f / (fs * os_))[1]) / os_
         assert np.max(np.abs(20 * np.log10(H))) < 0.01, fs
 

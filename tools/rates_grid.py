@@ -4,7 +4,7 @@ The normalised corpus is resampled to each rate and rendered over Input x Charac
 reports the worst 16x true peak, points over the ceiling, loudness against the first variant, and the
 realtime factor on mix_edm at +12 dB.
   python tools/rates_grid.py [--rates 44100,48000] [--variant name=k=v,k=v ...]
-  e.g. python tools/rates_grid.py --variant shipped= --variant per_rate=tp.fir=1
+  e.g. python tools/rates_grid.py --variant fir48k=tp.fir=0 --variant default=
 """
 import argparse
 import os

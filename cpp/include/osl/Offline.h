@@ -49,7 +49,7 @@ inline const std::vector<ComponentInfo>& registry() {
         {"smoother", "smoothstep", "Causal smoothstep shaped transitions."},
         {"tp", "none", "No true-peak stage."},
         {"tp", "hard_clip", "Sample-rate hard clip at the ceiling (baseline)."},
-        {"tp", "lookahead_hann", "Strict: causal 4x TP detector -> sliding min over La -> Hann FIR. Latency = La-1 + 12 (fir=1: FIR designed for the session rate, #42)."},
+        {"tp", "lookahead_hann", "Strict: causal oversampled TP detector -> sliding min over La -> Hann FIR. The detector FIR is designed for the session rate (#42); fir=0: the 48 kHz design at every rate. Latency = La-1 + the FIR's delay (12 at 48 kHz)."},
         {"tp", "softclip_os", "Oversampled C2 tanh soft-knee clip in the audio path, then lookahead_hann to hold the ceiling."},
     };
     return r;

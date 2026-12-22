@@ -507,8 +507,8 @@ struct HardClipTP : NoTP {
 struct LookaheadHannTP {
     // Causal polyphase TP detector -> sliding min (La) -> Hann FIR (La); audio delayed D+La-1.
     // interp: oversampled points refined by parabolic interpolation (#44).
-    // fir: 0 = the shipped 4x FIR designed at 48 kHz, at every rate; 1 = the design for the session
-    // rate where one exists (#42: 4x at 44.1 kHz, 2x from 88.2 kHz up; tools/tpfir.py).
+    // fir: 1 (default) = the design for the session rate (#42: 4x at 44.1 and 48 kHz, 2x from 88.2 kHz
+    // up; tools/tpfir.py), or the 48 kHz one at other rates; 0 = the 4x 48 kHz design at every rate.
     const tpfir::Design* fir = &tpfir::kShipped; int OS = tpfir::kOS, P = tpfir::kTaps / tpfir::kOS, D = tpfir::kDelay;
     double guardDb = 0.05, hfGuardDb = 2.5, aHf = 0, eh = 0, et = 0; int La = 24; bool interp = true;
     double mag[2][tpfir::kMaxOS + 2]{};               // |u(OS n-2)|, |u(OS n-1)|, |u(OS n)| .. |u(OS n+OS-1)| per channel
@@ -519,12 +519,12 @@ struct LookaheadHannTP {
     void prepare(double fs, int, double, const SlotConfig& c) {
         guardDb = c.get("guard_db", 0.05); hfGuardDb = c.get("hf_guard_db", 2.5);
         interp = c.get("interp", 1.0) > 0.5;
-        fir = &tpfir::designFor(std::lround(fs), c.get("fir", 0.0) > 0.5);
+        fir = &tpfir::designFor(std::lround(fs), c.get("fir", 1.0) > 0.5);
         OS = fir->os; P = fir->taps / fir->os; D = fir->delay;
         aHf = msCoef(c.get("hf_ms", 2.0), fs);
-        // HF guard corner: hf_hz 0 = automatic, 19 kHz from 48 kHz up and 17 kHz below, where the
-        // 48 kHz-designed TP FIR is flat only to ~18.4 kHz (#37). A FIR designed for the session rate
-        // is flat to 20 kHz, so it keeps 19 kHz.
+        // HF guard corner: hf_hz 0 = automatic: 19 kHz from 48 kHz up and with a FIR designed for the
+        // session rate (flat to 20 kHz); 17 kHz where the 48 kHz design runs below 48 kHz (at 44.1 kHz
+        // it is flat only to ~18.4 kHz, #37).
         const double hfSet = c.get("hf_hz", 0.0);
         const bool flat20 = fir->rate == std::lround(fs) || fs >= 48000;
         const double hfHz = hfSet > 0 ? hfSet : (flat20 ? 19000.0 : 17000.0);
