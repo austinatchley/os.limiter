@@ -72,7 +72,8 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 | Integrated loudness, C++ (plugin meter), vs libebur128 1.2.6: sines 25 Hz–16 kHz, gating sequences, noise, one channel, corpus; 44.1–192 kHz | ≤ 0.01 LU | **0.0000 LU** (pyloudnorm differs from libebur128 by up to 0.047) |
 | Momentary and short-term (C++) vs libebur128 | ≤ 0.01 LU | **0.0000 LU** |
 | 16x TP reference on faded sines (continuous peak = amplitude) | ≤ 0.005 dB | **0.001 dB** |
-| 4x TP meter (C++ = the limiter's detector) on the same sines | under-read ≤ 4x between-point loss + 0.01 dB; over-read ≤ 0.05 dB | worst −0.175 dB at fs/4 (libebur128: −0.197) |
+| 4x TP meter (C++) on the same sines | under-read ≤ 4x between-point loss + 0.01 dB; over-read ≤ 0.05 dB | worst −0.175 dB at fs/4 (libebur128: −0.197) |
+| 4x TP meter vs an ideal 4x meter on 1 ms bursts, 10–19 kHz (to 0.39 fs from 88.2 kHz up), 44.1–192 kHz | ≤ 0.02 dB | pass. With the 48 kHz FIR at 44.1 kHz it read up to 0.29 dB low |
 | EBU Tech 3341 (V4, 2023) Table 1, cases 1–5 and 9–14: M, S, I, live and file-based, synthesized from the spec | ±0.1 LU (spec) | pass; worst 0.066 LU (libebur128: the same) |
 | EBU Tech 3341 cases 15–23, true peak, at 44.1 / 48 / 96 kHz: C++ 4x, 16x reference | +0.2 / −0.4 dB (spec) | pass; worst −0.195 dB (C++ 4x, case 16). libebur128 fails 21 and 23 at 96 kHz (−0.484), where it drops to 2x |
 
@@ -202,7 +203,6 @@ Bounce 3 masters and check them with **an independent meter**, not this code:
 
 ## D. Known open items
 
-1. The TP stage's interpolator is designed per sample rate (#42), but the plugin's TP meter still uses the 48 kHz design at every rate. At 44.1 kHz it reads 0.64 dB low at 20 kHz.
-2. The dual release has not shown value on 6–8 s synthetic clips. Judge it on full-length real mixes (`recommended_dual`).
-3. `slope_predict` costs ~2 dB of drive at equal loudness; it needs tuning before it can compete.
-4. The synthetic corpus can't replace real material. **Treat the current rankings as provisional until A3 has been run with your mixes and stems.**
+1. The dual release has not shown value on 6–8 s synthetic clips. Judge it on full-length real mixes (`recommended_dual`).
+2. `slope_predict` costs ~2 dB of drive at equal loudness; it needs tuning before it can compete.
+3. The synthetic corpus can't replace real material. **Treat the current rankings as provisional until A3 has been run with your mixes and stems.**

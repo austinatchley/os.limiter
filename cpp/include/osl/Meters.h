@@ -94,18 +94,26 @@ private:
     double momentary_ = -100, shortTerm_ = -100, integrated_ = -100;
 };
 
-// 4x true-peak meter (same interpolator as the TP limiter stage), max-hold until reset.
+// 4x true-peak meter, max-hold until reset. At 44.1 kHz it has its own FIR, flat to 20 kHz; elsewhere it uses
+// the 48 kHz design, which scales with the rate (flat to 36.75 kHz and beyond from 88.2 kHz up). The TP
+// stage's 2x designs are not used: they rely on its parabolic interpolation, and a plain 2x grid reads
+// further below the peak than a 4x one.
 class TruePeakMeter {
 public:
-    static constexpr int P = tpfir::kTaps / tpfir::kOS;
-    void reset() { std::fill(&h_[0][0], &h_[0][0] + 2 * P, 0.0); pos_ = 0; held_ = 0; }
+    void prepare(double fs) {
+        fir_ = std::lround(fs) == tpfir::kMeter44100.rate ? &tpfir::kMeter44100 : &tpfir::kShipped;
+        P_ = fir_->taps / tpfir::kOS;
+        reset();
+    }
+    void reset() { std::fill(&h_[0][0], &h_[0][0] + 2 * kMaxP, 0.0); pos_ = 0; held_ = 0; }
     void push(double l, double r) {
-        pos_ = (pos_ + P - 1) % P; h_[0][pos_] = l; h_[1][pos_] = r;
+        pos_ = (pos_ + P_ - 1) % P_; h_[0][pos_] = l; h_[1][pos_] = r;
+        const double* h = fir_->h;
         for (int c = 0; c < 2; ++c) {
             held_ = std::max(held_, std::abs(c ? r : l));
             for (int k = 0; k < tpfir::kOS; ++k) {
                 double s = 0;
-                for (int j = 0; j < P; ++j) s += tpfir::kH[k + tpfir::kOS * j] * h_[c][(pos_ + j) % P];
+                for (int j = 0; j < P_; ++j) s += h[k + tpfir::kOS * j] * h_[c][(pos_ + j) % P_];
                 held_ = std::max(held_, std::abs(s));
             }
         }
@@ -113,7 +121,9 @@ public:
     double heldDb() const { return 20 * std::log10(std::max(held_, 1e-10)); }
     void resetHold() { held_ = 0; }
 private:
-    double h_[2][P]{}; int pos_ = 0; double held_ = 0;
+    static constexpr int kMaxP = std::max(tpfir::kTaps, tpfir::kMeter44100.taps) / tpfir::kOS;
+    const tpfir::Design* fir_ = &tpfir::kShipped; int P_ = tpfir::kTaps / tpfir::kOS;
+    double h_[2][kMaxP]{}; int pos_ = 0; double held_ = 0;
 };
 
 }  // namespace osl

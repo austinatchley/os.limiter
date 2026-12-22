@@ -114,11 +114,12 @@ def _header_arrays():
 def test_tp_fir_header_is_generated_from_design():
     """cpp/include/osl/TpFir.h is what tools/tpfir.py designs (regenerate: python tools/tpfir.py)."""
     sys.path.insert(0, os.path.join(M.ROOT, "tools"))
-    from tpfir import RATE_DESIGNS, rate_fir, tp_fir
+    from tpfir import RATE_DESIGNS, meter_fir_44100, rate_fir, tp_fir
     arrays = _header_arrays()
     np.testing.assert_allclose(arrays.pop("kH"), tp_fir(), rtol=0, atol=1e-15)
     for fs in RATE_DESIGNS:
         np.testing.assert_allclose(arrays.pop(f"kH_{fs}"), rate_fir(fs), rtol=0, atol=1e-15)
+    np.testing.assert_allclose(arrays.pop("kHMeter_44100"), meter_fir_44100(), rtol=0, atol=1e-15)
     assert not arrays
 
 

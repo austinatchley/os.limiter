@@ -5,9 +5,9 @@
   sequences, noise, one channel only, the corpus; 44.1 - 192 kHz.
 - True peak: on slowly faded sines the continuous peak is the amplitude exactly, so no reference meter
   is needed. The 16x reference meter (`tests/measure.py: true_peak_ref_db`, which the ceiling tests trust) must
-  read it within 0.005 dB. The 4x meter (C++ `osl::TruePeakMeter`, the same interpolator as the limiter's
-  TP stage) may over-read by at most 0.05 dB (libebur128 itself reaches +0.105 dB on these signals), and may
-  under-read only by what any 4x meter does between its points, 20 log10 cos(pi f / 4 fs), plus ripple.
+  read it within 0.005 dB. The 4x meter (C++ `osl::TruePeakMeter`) may over-read by at most 0.05 dB (libebur128 itself reaches +0.105 dB on these signals), and may
+  under-read only by what any 4x meter does between its points, 20 log10 cos(pi f / 4 fs), plus ripple. On short bursts it
+  must match an ideal 4x meter within 0.02 dB.
 - EBU Tech 3341 minimum-requirement cases 1-5 and 9-23, synthesized from the spec's Table 1, with
   the spec's expected readings and tolerances (below).
 Run: python -m pytest tests/test_meters_reference.py -q   (needs cpp/build/osl_meter and pyebur128)
@@ -124,6 +124,34 @@ def test_true_peak_meters_on_sines(fs, tmp_path):
     assert not bad, "\n".join(bad)
 
 
+def _ideal_4x_db(x):
+    """What a 4x meter with a perfect FIR reads: the samples, and the points its even-length FIR lands on
+    (half a 4x step off the samples), from a 16x upsampling."""
+    from scipy import signal
+    h = signal.firwin(16 * 64 + 1, 1 / 16, window=("kaiser", 12)) * 16
+    u = signal.upfirdn(h, x[:, 0], 16)[512:512 + 16 * len(x)]
+    return 20 * np.log10(max(np.abs(x).max(), np.abs(u[2::4]).max()))
+
+
+@need_meter
+@pytest.mark.parametrize("fs", [44100, 48000, 88200, 96000, 176400, 192000])
+def test_true_peak_meter_is_flat_on_bursts(fs, tmp_path):
+    """1 ms bursts up to 19 kHz (0.39 fs from 88.2 kHz up) against an ideal 4x meter. Steady sines don't
+    show a drooping FIR: sooner or later a plain sample lands on the peak. The 48 kHz FIR read bursts at
+    18-19 kHz up to 0.29 dB low at 44.1 kHz."""
+    rng = np.random.default_rng(0)
+    bad = []
+    n = int(round(1e-3 * fs))
+    for f in np.linspace(10000, max(19000, 0.39 * fs) if fs > 50000 else 19000, 60):
+        x = np.zeros((4 * n + 256, 2))
+        x[n:2 * n] = (0.5 * np.hanning(n) * np.sin(2 * np.pi * f * np.arange(n) / fs + rng.uniform(0, 2 * np.pi)))[:, None]
+        x = x.astype(np.float32).astype(np.float64)
+        e = _osl_meter(x, fs, tmp_path)[3] - _ideal_4x_db(x)
+        if abs(e) > 0.02:
+            bad.append(f"{f:.0f} Hz: {e:+.4f} dB")
+    assert not bad, "\n".join(bad)
+
+
 # ---- EBU Tech 3341 (V4, 2023), Table 1 "minimum requirements test signals", synthesized from the
 # spec's definitions. Not covered: case 6 (5.0 channels; the meters are stereo) and cases 7-8 (authentic
 # programme, only available as files). Loudness at 48 kHz; true peak at 44.1, 48 and 96 kHz.
@@ -228,7 +256,7 @@ def test_ebu_tech3341_true_peak_cases(fs, tmp_path):
     bad = []
     for case, (x, want) in cases.items():
         x = x.astype(np.float32).astype(np.float64)
-        for meter, v in (("C++ 4x (the limiter's detector)", _osl_meter(x, fs, tmp_path)[3]),
+        for meter, v in (("C++ 4x", _osl_meter(x, fs, tmp_path)[3]),
                          ("16x reference", true_peak_ref_db(x))):
             if not want - 0.4 <= v <= want + 0.2:                       # spec tolerance +0.2 / -0.4 dB
                 bad.append(f"case {case} {meter}: {v:.3f} dBTP, expected {want:.1f} +0.2/-0.4")

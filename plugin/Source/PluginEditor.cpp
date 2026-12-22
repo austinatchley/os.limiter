@@ -6,7 +6,7 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
     auto& st = proc.apvts;
     gain.attach(st, "input_gain", 0.0, "Input gain into the limiter. Glides over 20 ms, so it can be automated without zipper noise.");
     gain.slider.getProperties().set("bipolarFrom", 0.0);
-    ceiling.attach(st, "ceiling", -0.6, "Output ceiling in dBTP. Held by a separate 4x-oversampled true-peak stage "
+    ceiling.attach(st, "ceiling", -0.6, "Output ceiling in dBTP. Held by a separate oversampled true-peak stage "
                                          "(0.5 ms lookahead, Hann-shaped gain), checked against a 16x reference meter.");
     character.attach(st, "character", 50.0,
                      "Sets how peaks are handled.\n"

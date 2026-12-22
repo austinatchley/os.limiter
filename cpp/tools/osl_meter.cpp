@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
         if (!std::memcmp(&b[o], "data", 4)) { d = reinterpret_cast<const float*>(&b[o + 8]); n = sz / 4 / ch; }
         o += 8 + sz + (sz & 1);
     }
-    osl::LoudnessMeter lm; lm.prepare(fs); osl::TruePeakMeter tp; tp.reset();
+    osl::LoudnessMeter lm; lm.prepare(fs); osl::TruePeakMeter tp; tp.prepare(fs);
     const size_t step = static_cast<size_t>(std::lround(0.01 * fs));
     for (size_t i = 0; i < n; ++i) {
         double l = static_cast<double>(d[i * ch]), r = static_cast<double>(d[i * ch + (ch > 1)]);
