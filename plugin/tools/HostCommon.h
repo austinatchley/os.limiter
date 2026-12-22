@@ -14,10 +14,12 @@ struct Host {
 
     // Returns an error message, or empty on success.
     juce::String find(const juce::String& path) {
-        if (fm.getNumFormats() == 0) fm.addDefaultFormats();
+        if (fm.getNumFormats() == 0)
+            fm.addDefaultFormats();
         descs.clear();
         for (auto* f : fm.getFormats())
-            if (descs.isEmpty() && f->fileMightContainThisPluginType(path)) f->findAllTypesForFile(descs, path);
+            if (descs.isEmpty() && f->fileMightContainThisPluginType(path))
+                f->findAllTypesForFile(descs, path);
         return descs.isEmpty() ? "no plugin found in " + path : juce::String();
     }
 
@@ -35,8 +37,9 @@ inline bool setParam(juce::AudioPluginInstance& plug, const juce::String& id, co
         if (auto* hp = dynamic_cast<juce::HostedAudioProcessorParameter*>(p))
             if (hp->getParameterID() == id || p->getName(100).equalsIgnoreCase(id.replace("_", " "))) {
                 auto* r = dynamic_cast<juce::RangedAudioParameter*>(p);
-                const float norm = raw ? v : text ? p->getValueForText(vs.substring(1))
-                                                  : (r ? r->convertTo0to1(v) : p->getValueForText(vs));
+                const float norm = raw    ? v
+                                   : text ? p->getValueForText(vs.substring(1))
+                                          : (r ? r->convertTo0to1(v) : p->getValueForText(vs));
                 p->setValueNotifyingHost(norm);
                 found = true;
             }
@@ -55,22 +58,29 @@ inline int render(juce::AudioPluginInstance& plug, const juce::AudioBuffer<float
     const int n = in.getNumSamples();
     plug.setNonRealtime(true);
     plug.prepareToPlay(fs, block);
-    juce::Thread::sleep(300);                                  // let async engine rebuilds land
+    juce::Thread::sleep(300);  // let async engine rebuilds land
     juce::MessageManager::getInstance()->runDispatchLoopUntil(300);
     const int lat = plug.getLatencySamples();
-    out.setSize(2, n); out.clear();
-    juce::MidiBuffer midi; juce::AudioBuffer<float> buf(2, block);
+    out.setSize(2, n);
+    out.clear();
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> buf(2, block);
     for (int s = 0; s < n + lat; s += block) {
         const int m = std::min(block, n + lat - s);
         buf.setSize(2, m, false, false, true);
         for (int c = 0; c < 2; ++c) {
             buf.clear(c, 0, m);
             const int k = std::max(0, std::min(m, n - s));
-            if (k > 0) buf.copyFrom(c, 0, in, c, s, k);
+            if (k > 0)
+                buf.copyFrom(c, 0, in, c, s, k);
         }
         plug.processBlock(buf, midi);
         for (int c = 0; c < 2; ++c)
-            for (int i = 0; i < m; ++i) { const int o = s + i - lat; if (o >= 0 && o < n) out.setSample(c, o, buf.getSample(c, i)); }
+            for (int i = 0; i < m; ++i) {
+                const int o = s + i - lat;
+                if (o >= 0 && o < n)
+                    out.setSample(c, o, buf.getSample(c, i));
+            }
     }
     plug.releaseResources();
     return lat;

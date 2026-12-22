@@ -35,8 +35,13 @@ public:
     // host program list = factory presets
     int getNumPrograms() override { return presets.numFactory(); }
     int getCurrentProgram() override { return juce::jlimit(0, presets.numFactory() - 1, presets.current()); }
-    void setCurrentProgram(int i) override { if (i >= 0 && i < presets.numFactory()) presets.load(i); }
-    const juce::String getProgramName(int i) override { return i >= 0 && i < presets.numFactory() ? presets.get(i).name : juce::String(); }
+    void setCurrentProgram(int i) override {
+        if (i >= 0 && i < presets.numFactory())
+            presets.load(i);
+    }
+    const juce::String getProgramName(int i) override {
+        return i >= 0 && i < presets.numFactory() ? presets.get(i).name : juce::String();
+    }
     void changeProgramName(int, const juce::String&) override {}
     void getStateInformation(juce::MemoryBlock&) override;
     void setStateInformation(const void*, int) override;
@@ -49,13 +54,17 @@ public:
     struct PeakAtom {
         std::atomic<float> v;
         explicit PeakAtom(float floor) : v(floor), floor_(floor) {}
-        void hold(float x) { float c = v.load(std::memory_order_relaxed); while (x > c && !v.compare_exchange_weak(c, x)) {} }
+        void hold(float x) {
+            float c = v.load(std::memory_order_relaxed);
+            while (x > c && !v.compare_exchange_weak(c, x)) {
+            }
+        }
         float take() { return v.exchange(floor_); }
         float floor_;
     };
     PeakAtom grDb{0.f}, tpGrDb{0.f}, inDb{-100.f}, outTpDb{-100.f};
-    PeakAtom limTpDb{-100.f};                      // true peak before Output / Gain Match: what the ceiling applies to
-    std::atomic<float> outGainDb{0};               // Output and Gain Match combined, as applied now
+    PeakAtom limTpDb{-100.f};         // true peak before Output / Gain Match: what the ceiling applies to
+    std::atomic<float> outGainDb{0};  // Output and Gain Match combined, as applied now
     std::atomic<float> lufsM{-100}, lufsS{-100}, lufsI{-100}, corr{1}, linkLambda{0}, windowMs{0};
     std::atomic<bool> resetLoudness{false};
     double sampleRate() const { return fs_; }
@@ -65,18 +74,21 @@ public:
 
 private:
     void parameterChanged(const juce::String& id, float) override;
-    void handleAsyncUpdate() override;            // message thread: rebuild engine
+    void handleAsyncUpdate() override;  // message thread: rebuild engine
     void timerCallback() override;
     void applyLiveParams(osl::Limiter&);
 
     std::unique_ptr<osl::Limiter> active_;         // owned by audio thread while playing
     std::atomic<osl::Limiter*> pending_{nullptr};  // message -> audio
     std::atomic<osl::Limiter*> retired_{nullptr};  // audio -> message
-    double fs_ = 48000; int maxBlock_ = 512;
+    double fs_ = 48000;
+    int maxBlock_ = 512;
     std::atomic<bool> liveDirty_{true};
     OutputStage out_;
-    osl::LoudnessMeter loud_; osl::TruePeakMeter tpMeter_;
-    float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000; int lastLink_ = -1;
+    osl::LoudnessMeter loud_;
+    osl::TruePeakMeter tpMeter_;
+    float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000;
+    int lastLink_ = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OsLimiterProcessor)
 };

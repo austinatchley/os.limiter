@@ -30,14 +30,21 @@ namespace {
 const char* const kSlotNames[] = {"input", "detector", "linker", "window", "release", "smoother", "tp"};
 constexpr int kN = Limiter::kSlotTimes;
 
-struct Timing { double total; double slot[kN]; };   // seconds, best of reps (each slot separately)
+struct Timing {
+    double total;
+    double slot[kN];
+};  // seconds, best of reps (each slot separately)
 
 Timing timeChain(const Config& cfg, const Wav& in, int reps) {
     const size_t ch = static_cast<size_t>(in.ch), n = in.d.size() / ch;
     std::vector<float> L0(n), R0(n);
-    for (size_t i = 0; i < n; ++i) { L0[i] = in.d[i * ch]; R0[i] = in.d[i * ch + (ch > 1 ? 1 : 0)]; }
+    for (size_t i = 0; i < n; ++i) {
+        L0[i] = in.d[i * ch];
+        R0[i] = in.d[i * ch + (ch > 1 ? 1 : 0)];
+    }
     Timing best{1e30, {}};
-    for (double& v : best.slot) v = 1e30;
+    for (double& v : best.slot)
+        v = 1e30;
     const int block = 512;
     for (int r = 0; r < reps; ++r) {
         std::vector<float> L = L0, R = R0;
@@ -50,13 +57,16 @@ Timing timeChain(const Config& cfg, const Wav& in, int reps) {
             lim.process(&L[s], &R[s], m);
         }
         best.total = std::min(best.total, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-        for (int k = 0; k < kN; ++k) best.slot[k] = std::min(best.slot[k], lim.slotNs()[k] * 1e-9);
+        for (int k = 0; k < kN; ++k)
+            best.slot[k] = std::min(best.slot[k], lim.slotNs()[k] * 1e-9);
     }
     return best;
 }
 
 int slotIndex(const std::string& slot) {
-    for (int k = 0; k < kN; ++k) if (slot == kSlotNames[k]) return k;
+    for (int k = 0; k < kN; ++k)
+        if (slot == kSlotNames[k])
+            return k;
     return -1;
 }
 
@@ -68,20 +78,35 @@ int main(int argc, char** argv) {
     double tol = 1.5, minRt = 10, slack = 0.02;
     for (int i = 1; i < argc; ++i) {
         auto next = [&]() -> std::string {
-            if (i + 1 >= argc) throw std::runtime_error(std::string("missing value for ") + argv[i]);
+            if (i + 1 >= argc)
+                throw std::runtime_error(std::string("missing value for ") + argv[i]);
             return argv[++i];
         };
         try {
-            if (!std::strcmp(argv[i], "--audio")) audio = next();
-            else if (!std::strcmp(argv[i], "--preset")) preset = next();
-            else if (!std::strcmp(argv[i], "--reps")) reps = std::stoi(next());
-            else if (!std::strcmp(argv[i], "--write")) write = next();
-            else if (!std::strcmp(argv[i], "--check")) check = next();
-            else if (!std::strcmp(argv[i], "--tolerance")) tol = std::stod(next());
-            else if (!std::strcmp(argv[i], "--min-rt")) minRt = std::stod(next());
-            else if (!std::strcmp(argv[i], "--slack")) slack = std::stod(next());
-            else { std::cerr << "unknown argument " << argv[i] << "\n"; return 2; }
-        } catch (const std::exception& e) { std::cerr << e.what() << "\n"; return 2; }
+            if (!std::strcmp(argv[i], "--audio"))
+                audio = next();
+            else if (!std::strcmp(argv[i], "--preset"))
+                preset = next();
+            else if (!std::strcmp(argv[i], "--reps"))
+                reps = std::stoi(next());
+            else if (!std::strcmp(argv[i], "--write"))
+                write = next();
+            else if (!std::strcmp(argv[i], "--check"))
+                check = next();
+            else if (!std::strcmp(argv[i], "--tolerance"))
+                tol = std::stod(next());
+            else if (!std::strcmp(argv[i], "--min-rt"))
+                minRt = std::stod(next());
+            else if (!std::strcmp(argv[i], "--slack"))
+                slack = std::stod(next());
+            else {
+                std::cerr << "unknown argument " << argv[i] << "\n";
+                return 2;
+            }
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << "\n";
+            return 2;
+        }
     }
     try {
         Wav in = readAudio(audio.c_str());
@@ -95,8 +120,10 @@ int main(int argc, char** argv) {
         const Timing def = timeChain(base, in, reps);
         std::map<std::string, double> share;
         std::vector<std::string> order;
-        std::printf("Default chain: x%.0f realtime\n\n| slot | component | share of the default chain | ns per sample |\n"
-                    "|---|---|---|---|\n", secs / def.total);
+        std::printf(
+            "Default chain: x%.0f realtime\n\n| slot | component | share of the default chain | ns per sample |\n"
+            "|---|---|---|---|\n",
+            secs / def.total);
         const double perSample = 1e9 / (secs * in.fs);
         std::printf("| input | gain | %.1f %% | %.1f |\n", 100 * def.slot[0] / def.total, def.slot[0] * perSample);
         share["input"] = def.slot[0] / def.total;
@@ -121,7 +148,8 @@ int main(int argc, char** argv) {
         const double tDefault = def.total;
         if (!write.empty()) {
             std::ofstream f(write);
-            f << "{\n \"_doc\": \"osl_cpubench: time each component takes in its slot of the plugin default chain, as a "
+            f << "{\n \"_doc\": \"osl_cpubench: time each component takes in its slot of the plugin default chain, as "
+                 "a "
                  "share of that chain's total time (mix_edm, +12 dB, 512-sample blocks). Regenerate with "
                  "osl_cpubench --write.\",\n";
             f << " \"default_realtime\": " << static_cast<int>(secs / tDefault) << ",\n \"share\": {\n";
@@ -145,7 +173,10 @@ int main(int argc, char** argv) {
             }
             for (auto& [label, r] : exp["share"].obj) {
                 auto it = share.find(label);
-                if (it == share.end()) { std::printf("note: %s is no longer a component\n", label.c_str()); continue; }
+                if (it == share.end()) {
+                    std::printf("note: %s is no longer a component\n", label.c_str());
+                    continue;
+                }
                 const double lim = r.num * tol + slack;
                 if (it->second > lim) {
                     std::printf("FAIL %s takes %.1f %% of the default chain's time; stored %.1f %%, limit %.1f %%\n",
@@ -157,6 +188,9 @@ int main(int argc, char** argv) {
                         fails ? "FAILED" : "ok", fails, tol, 100 * slack);
             return fails ? 1 : 0;
         }
-    } catch (const std::exception& e) { std::cerr << "error: " << e.what() << "\n"; return 2; }
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << "\n";
+        return 2;
+    }
     return 0;
 }

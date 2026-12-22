@@ -23,9 +23,11 @@ static void printMeters(const osl::Wav& in, bool trace) {
         loudness.push(left[i], right[i]);
         truePeak.push(left[i], right[i]);
         if (trace && (i + 1) % traceStep == 0)
-            std::printf("%.3f %.4f %.4f\n", static_cast<double>(i + 1) / in.fs, loudness.momentary(), loudness.shortTerm());
+            std::printf("%.3f %.4f %.4f\n", static_cast<double>(i + 1) / in.fs, loudness.momentary(),
+                        loudness.shortTerm());
     }
-    std::printf("%.4f %.4f %.4f %.4f\n", loudness.momentary(), loudness.shortTerm(), loudness.integrated(), truePeak.heldDb());
+    std::printf("%.4f %.4f %.4f %.4f\n", loudness.momentary(), loudness.shortTerm(), loudness.integrated(),
+                truePeak.heldDb());
 }
 
 int main(int argc, char** argv) {

@@ -1,0 +1,22 @@
+# One statement per line, 120 columns. Check: clang-format --dry-run --Werror (version 20).
+BasedOnStyle: Google
+Standard: c++17
+IndentWidth: 4
+ColumnLimit: 120
+AccessModifierOffset: -4
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortLambdasOnASingleLine: Inline
+BreakConstructorInitializers: BeforeColon
+ConstructorInitializerIndentWidth: 4
+DerivePointerAlignment: false
+PointerAlignment: Left
+EmptyLineBeforeAccessModifier: LogicalBlock
+IncludeBlocks: Preserve
+SortIncludes: Never
+ReflowComments: Never
+SeparateDefinitionBlocks: Leave
+SpacesBeforeTrailingComments: 2

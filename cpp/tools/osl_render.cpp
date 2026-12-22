@@ -101,8 +101,8 @@ void renderFile(const Options& options) {
     dropStart(audio, latency);
 
     osl::writeWav(options.outputPath.c_str(), toWav(audio, input.fs));
-    std::fprintf(stderr, "latency %d samples, max GR %.2f dB, max TP-GR %.2f dB, realtime x%.0f\n",
-                 limiter.latency(), limiter.maxGr(), limiter.maxTpGr(), inputSeconds / elapsed.count());
+    std::fprintf(stderr, "latency %d samples, max GR %.2f dB, max TP-GR %.2f dB, realtime x%.0f\n", limiter.latency(),
+                 limiter.maxGr(), limiter.maxTpGr(), inputSeconds / elapsed.count());
 }
 
 }  // namespace

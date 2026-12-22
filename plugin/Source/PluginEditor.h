@@ -14,7 +14,7 @@ public:
     void resized() override;
 
     static constexpr int kW = 980, kH = 520;
-    void tick() { timerCallback(); }   // drive meters deterministically (UI snapshot tool)
+    void tick() { timerCallback(); }  // drive meters deterministically (UI snapshot tool)
 
 private:
     struct Body : juce::Component {
@@ -28,18 +28,19 @@ private:
         std::unique_ptr<ui::KeySelector> link;
         ui::PresetBar presetBar{proc.presets};
         ui::ABBar abBar{proc.ab};
-        ui::Lcd lcd; ui::History history; ui::ResponseScope scope;
+        ui::Lcd lcd;
+        ui::History history;
+        ui::ResponseScope scope;
         ui::Meter mIn{"In", ui::Meter::Level, -36, 6, ui::col::level},
-                  mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr},
-                  mTp{"TP", ui::Meter::Reduction, 0, 6, ui::col::tp},
-                  mOut{"Out", ui::Meter::Level, -36, 6, ui::col::accent};
+            mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr}, mTp{"TP", ui::Meter::Reduction, 0, 6, ui::col::tp},
+            mOut{"Out", ui::Meter::Level, -36, 6, ui::col::accent};
         juce::ComboBox devSm, devRel, devWin, devDet, devTp;
         std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> devAtt;
         juce::Rectangle<int> secGain, secLoud, secChar, secLink, secMeter, footer;
     };
 
     void timerCallback() override;
-    void updateResponse();   // message thread: run a private engine on a test burst
+    void updateResponse();  // message thread: run a private engine on a test burst
     juce::String responseKey;
     int shownLatency = -1;
 
@@ -48,7 +49,8 @@ private:
     Body body;
     juce::TooltipWindow tips{this, 600};
     // meter ballistics (UI side)
-    float inD = -100, outD = -100, grD = 0, tpD = 0, inPk = -100, outPk = -100, grPk = 0, tpPk = 0, outTpMax = -100, limTpMax = -100, limPk = -100;
+    float inD = -100, outD = -100, grD = 0, tpD = 0, inPk = -100, outPk = -100, grPk = 0, tpPk = 0, outTpMax = -100,
+          limTpMax = -100, limPk = -100;
     int inHold = 0, outHold = 0, grHold = 0, tpHold = 0, limHold = 0;
     float corrS = 1, lamS = 0;
 };

@@ -10,15 +10,22 @@
 int main(int argc, char** argv) {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc < 3 || (argc < 4 && juce::String(argv[2]) != "--list-params")) {
-        std::fprintf(stderr, "usage: osl_host_render plugin in.wav out.wav [id=value ...] | plugin --list-params\n"); return 1;
+        std::fprintf(stderr, "usage: osl_host_render plugin in.wav out.wav [id=value ...] | plugin --list-params\n");
+        return 1;
     }
     oslhost::Host host;
-    if (auto e = host.find(argv[1]); e.isNotEmpty()) { std::fprintf(stderr, "%s\n", e.toRawUTF8()); return 2; }
+    if (auto e = host.find(argv[1]); e.isNotEmpty()) {
+        std::fprintf(stderr, "%s\n", e.toRawUTF8());
+        return 2;
+    }
 
     if (juce::String(argv[2]) == "--list-params") {
         juce::String err;
         auto plug = host.create(48000, 512, err);
-        if (!plug) { std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8()); return 4; }
+        if (!plug) {
+            std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8());
+            return 4;
+        }
         std::printf("%s (latency %d)\n", host.descs[0]->name.toRawUTF8(), plug->getLatencySamples());
         for (auto* p : plug->getParameters()) {
             auto* hp = dynamic_cast<juce::HostedAudioProcessorParameter*>(p);
@@ -28,26 +35,39 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    juce::AudioFormatManager afm; afm.registerBasicFormats();
+    juce::AudioFormatManager afm;
+    afm.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> rd(afm.createReaderFor(juce::File(argv[2])));
-    if (!rd) { std::fprintf(stderr, "cannot read %s\n", argv[2]); return 3; }
-    const double fs = rd->sampleRate; const int n = static_cast<int>(rd->lengthInSamples), block = 512;
+    if (!rd) {
+        std::fprintf(stderr, "cannot read %s\n", argv[2]);
+        return 3;
+    }
+    const double fs = rd->sampleRate;
+    const int n = static_cast<int>(rd->lengthInSamples), block = 512;
 
     juce::String err;
     auto plug = host.create(fs, block, err);
-    if (!plug) { std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8()); return 4; }
+    if (!plug) {
+        std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8());
+        return 4;
+    }
     oslhost::configure(*plug, fs, block);
     for (int i = 4; i < argc; ++i) {
         juce::String kv(argv[i]);
         auto id = kv.upToFirstOccurrenceOf("=", false, false), vs = kv.fromFirstOccurrenceOf("=", false, false);
-        if (!oslhost::setParam(*plug, id, vs)) { std::fprintf(stderr, "unknown param %s\n", id.toRawUTF8()); return 5; }
+        if (!oslhost::setParam(*plug, id, vs)) {
+            std::fprintf(stderr, "unknown param %s\n", id.toRawUTF8());
+            return 5;
+        }
     }
     juce::AudioBuffer<float> in(2, n), out;
-    in.clear(); rd->read(&in, 0, n, 0, true, true);
+    in.clear();
+    rd->read(&in, 0, n, 0, true, true);
     const int lat = oslhost::render(*plug, in, out, fs, block);
     juce::File(argv[3]).deleteFile();
     juce::WavAudioFormat wav;
-    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(new juce::FileOutputStream(juce::File(argv[3])), fs, 2, 32, {}, 0));
+    std::unique_ptr<juce::AudioFormatWriter> w(
+        wav.createWriterFor(new juce::FileOutputStream(juce::File(argv[3])), fs, 2, 32, {}, 0));
     w->writeFromAudioSampleBuffer(out, 0, n);
     std::fprintf(stderr, "rendered %d samples, plugin latency %d\n", n, lat);
     return 0;
