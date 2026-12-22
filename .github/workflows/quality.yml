@@ -45,6 +45,33 @@ jobs:
             build-asan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $s
           done
 
+  plugin-sanitizers:
+    # The plugin under ASan + UBSan, JUCE included: the self-test (presets, A/B, state round-trips,
+    # Output stage on the real processor) and a render through the VST3 binary at default settings and
+    # with the dev switches that change the engine's structure.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: System packages (JUCE on Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libasound2-dev libfreetype-dev \
+            libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libgl1-mesa-dev
+      - name: Build (ASan + UBSan)
+        run: |
+          cmake -S plugin -B build-plugin-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_SANITIZE=ON
+          cmake --build build-plugin-asan --target osl_plugin_selftest osl_host_render OsLimiter_VST3
+      - name: Self-test and renders under ASan + UBSan
+        run: |
+          d=build-plugin-asan
+          $d/osl_plugin_selftest_artefacts/RelWithDebInfo/osl_plugin_selftest
+          for p in "" "Character=100 Input=12" "Dev:_Detector=@1 Dev:_TP_Stage=@1" "Dev:_Window=@1 Dev:_Release=@1"; do
+            $d/osl_host_render_artefacts/RelWithDebInfo/osl_host_render \
+              $d/OsLimiter_artefacts/RelWithDebInfo/VST3/os-limiter.vst3 fixtures/corpus/mix_edm.wav /tmp/out.wav $p
+          done
+
   realtime-sanitizer:
     # RealtimeSanitizer (clang >= 20, from the Ubuntu archive): Limiter::process and the setters the
     # audio thread calls are marked OSL_NONBLOCKING, so any allocation, lock or blocking system call

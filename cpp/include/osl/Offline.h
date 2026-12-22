@@ -4,6 +4,7 @@
 // Allocates freely: never call from the audio thread.
 #pragma once
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <numeric>
 #include <regex>
@@ -163,10 +164,28 @@ inline std::vector<Item> loadFixtures(const std::string& dir) {
     return items;
 }
 
+// An environment variable, or "" (MSVC deprecates getenv under /W4: C4996).
+inline std::string envVar(const char* name) {
+#ifdef _MSC_VER
+    char* v = nullptr; size_t n = 0;
+    std::string out;
+    if (_dupenv_s(&v, &n, name) == 0 && v) out = v;
+    std::free(v);
+    return out;
+#else
+    const char* v = std::getenv(name);
+    return v ? v : "";
+#endif
+}
+
 // Python glob.glob(pattern, recursive=True), sorted: *, ?, ** (any depth). ~ expands to $HOME.
 inline std::vector<std::string> glob(std::string pat) {
     namespace fs = std::filesystem;
-    if (!pat.empty() && pat[0] == '~') { const char* h = std::getenv("HOME"); if (!h) h = std::getenv("USERPROFILE"); if (h) pat = h + pat.substr(1); }
+    if (!pat.empty() && pat[0] == '~') {
+        std::string h = envVar("HOME");
+        if (h.empty()) h = envVar("USERPROFILE");
+        if (!h.empty()) pat = h + pat.substr(1);
+    }
     for (auto& c : pat) if (c == '\\') c = '/';
     size_t wc = pat.find_first_of("*?[");
     if (wc == std::string::npos) return fs::exists(pat) ? std::vector<std::string>{pat} : std::vector<std::string>{};

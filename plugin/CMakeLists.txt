@@ -3,6 +3,13 @@ cmake_minimum_required(VERSION 3.22)
 project(OsLimiter VERSION 0.2.0)
 set(CMAKE_CXX_STANDARD 17)
 set(JUCE_DIR "" CACHE PATH "Path to a JUCE checkout (8.x)")
+# OSL_SANITIZE: AddressSanitizer + UndefinedBehaviorSanitizer on everything, JUCE included (#12), for the
+# plugin self-test and a render through the real binary in CI.
+option(OSL_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+if(OSL_SANITIZE AND NOT MSVC)
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 if(JUCE_DIR)
   add_subdirectory(${JUCE_DIR} ${CMAKE_BINARY_DIR}/JUCE)
 else()

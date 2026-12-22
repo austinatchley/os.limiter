@@ -4,13 +4,16 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Quality switches (#12). OSL_WERROR: strict GCC warnings as errors (clang adds -Wsign-conversion to
 # -Wconversion, which flags every int index, so the strict set is GCC's). OSL_SANITIZE: ASan + UBSan.
-option(OSL_WERROR "Strict warnings as errors (GCC)" OFF)
+option(OSL_WERROR "Strict warnings as errors (GCC; /W4 /WX on MSVC)" OFF)
 option(OSL_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 # OSL_RTSAN: RealtimeSanitizer (clang >= 20). Functions marked OSL_NONBLOCKING (Limiter::process and the
 # setters the audio thread calls) abort on any allocation, lock or blocking system call.
 option(OSL_RTSAN "Build with RealtimeSanitizer (clang >= 20)" OFF)
 if(OSL_WERROR AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   add_compile_options(-Wall -Wextra -Wconversion -Wshadow -Wdouble-promotion -Werror)
+endif()
+if(OSL_WERROR AND MSVC)                   # the MSVC counterpart (#12): level 4, warnings as errors
+  add_compile_options(/W4 /WX)
 endif()
 if(OSL_SANITIZE AND NOT MSVC)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)

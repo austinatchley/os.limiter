@@ -53,9 +53,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - name: Engine tests (MSVC)
+      - name: Engine tests (MSVC, /W4 /WX)
         run: |
-          cmake -S cpp -B cpp/build
+          cmake -S cpp -B cpp/build -DOSL_WERROR=ON
           cmake --build cpp/build --config Release
           cpp/build/Release/osl_tests.exe
       - name: Bench vs stored results (CTest, no Python)

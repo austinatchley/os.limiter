@@ -11,3 +11,4 @@ tmp/
 
 # corpus fixtures (frozen; first exported from the retired Python reference)
 !fixtures/corpus/*.wav
+build-plugin-asan/
