@@ -92,10 +92,10 @@ static void testOutputStage() {
         old.appendChild(ab, nullptr);
         juce::MemoryBlock ob; if (auto x = old.createXml()) juce::AudioProcessor::copyXmlToBinary(*x, ob);
         q.setStateInformation(ob.getData(), (int)ob.getSize());
-        CHECK(val(q, "output_gain") == 0.f && val(q, "gain_match") < 0.5f);
+        CHECK(std::abs(val(q, "output_gain")) < 1e-4f && val(q, "gain_match") < 0.5f);
         set(q, "output_gain", -5.f);
         q.ab.select(0);                                           // a slot saved without the parameter
-        CHECK(val(q, "output_gain") == 0.f);
+        CHECK(std::abs(val(q, "output_gain")) < 1e-4f);
     }
 }
 

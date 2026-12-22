@@ -56,7 +56,7 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 | Check | Pass criterion | Current |
 |---|---|---|
 | C++ engine vs stored renders (`fixtures/reference`), 33 component combos × 5 corpus signals + fs/4, fs/6 tones, block size 333 | null < −100 dB (estimated from 16 stored projections per channel) | exact (same compiler); the references were frozen while the engine nulled at **−151 dB** against the retired Python reference |
-| `osl_process` (3 option sets) and `osl_shootout` (`self_test.json`) vs stored outputs | summary ±0.011, null < −100 dB, GR null < −120 dB; report text identical, metrics 1e-8 relative | exact |
+| `osl_process` (3 option sets) and `osl_shootout` (`self_test.json`) vs stored outputs | summary ±0.011, null < −100 dB, GR null < −120 dB; report text identical, metrics 1e-5 relative | exact |
 | VST3 binary (via `osl_host_render`) vs engine, 10 parameter/engine settings | null < −120 dB | **−157 dB or better** |
 | Block-size invariance (1, 7, 64, 333, 1024 vs 4096), every registered component | bit-identical | pass |
 | Bad input (`tests/test_bad_input.py`, `test_core.cpp`): misspelled settings and preset keys, block size 0, missing files | an error, never a silent default | pass |

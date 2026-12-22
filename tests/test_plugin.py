@@ -1,6 +1,5 @@
 """Plugin binary (VST3, hosted by osl_host_render) vs C++ engine (osl_render): bit-level parity of
 the wrapper's parameter mapping. Skips if the plugin hasn't been built (see plugin/CMakeLists.txt)."""
-import glob
 import os
 import subprocess
 import tempfile
@@ -10,12 +9,11 @@ import pytest
 import soundfile as sf
 
 import measure as M
+import references as R
 
-ROOT = M.ROOT
-
-HOST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_host_render_artefacts/*/osl_host_render*")) or [None])[0]
-VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]
-ENGINE = os.path.join(ROOT, "cpp/build/osl_render")
+HOST = R.built_exe(R.HOST)
+VST3 = R.VST3 if os.path.exists(R.VST3) else None
+ENGINE = M.RENDER
 BASE = {"detector.type": "bass_aware", "smoother.order": "3", "release.type": "one_pole", "linker.min": "0.5", "linker.max": "1"}
 CASES = [
     ([], {}),
@@ -29,10 +27,10 @@ CASES = [
     (["Dev:_Smoother=@0.6666667", "Character=80"], {"smoother.type": "smoothstep", "character": "0.8"}),
     (["Dev:_Window=@0.3333333"], {"window.type": "none"}),                       # 4 choices since #21
     (["Dev:_Window=@1", "Character=20"], {"window.lf_path": "1", "character": "0.2"}),   # LF tracked + LF path
-    (["Dev:_Detector=@1"], {"detector.type": "true_peak"}),                       # 45 samples latency
-    (["Dev:_TP_Stage=@1"], {"tp.type": "softclip_os"}),                           # 20
+    (["Dev:_Detector=@1"], {"detector.type": "true_peak"}),                       # latency 45 samples at 48 kHz
+    (["Dev:_TP_Stage=@1"], {"tp.type": "softclip_os"}),                           # latency 55
     (["Dev:_Detector=@1", "Dev:_TP_Stage=@1", "Character=70"],
-     {"detector.type": "true_peak", "tp.type": "softclip_os", "character": "0.7"}),  # 30
+     {"detector.type": "true_peak", "tp.type": "softclip_os", "character": "0.7"}),  # latency 65
 ]
 
 
@@ -70,7 +68,7 @@ def test_output_and_gain_match_only_change_level(extra, db):
     assert np.max(np.abs(out - ref * 10 ** (db / 20))) < 1e-6
 
 
-SELFTEST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_plugin_selftest_artefacts/*/osl_plugin_selftest")) or [None])[0]
+SELFTEST = R.built_exe(R.SELFTEST)
 
 
 @pytest.mark.skipif(SELFTEST is None, reason="osl_plugin_selftest not built")

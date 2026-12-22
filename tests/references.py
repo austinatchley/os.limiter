@@ -73,19 +73,21 @@ CLI_CASES = [
 _REL = "plugin/build/{0}_artefacts/Release/{0}"
 SHOOTOUT = os.path.join(M.ROOT, _REL.format("osl_shootout"))
 HOST = os.path.join(M.ROOT, _REL.format("osl_host_render"))
+SELFTEST = os.path.join(M.ROOT, _REL.format("osl_plugin_selftest"))
 VST3 = os.path.join(M.ROOT, "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3")
 SHOOTOUT_CONFIG = os.path.join(M.ROOT, "shootouts", "self_test.json")
 SHOOTOUT_ONLY = ["Character=0", "Character=100"]   # 100 exhausts the drive range
 
 
-def _exe(path):
-    return path if os.path.exists(path) else path + ".exe"
+def built_exe(path):
+    """`path`, or its Windows .exe; None if neither has been built."""
+    return next((p for p in (path, path + ".exe") if os.path.exists(p)), None)
 
 
 def shootout_built():
-    return all(os.path.exists(p) or os.path.exists(p + ".exe") for p in (SHOOTOUT, HOST)) and os.path.exists(VST3)
+    return bool(built_exe(SHOOTOUT) and built_exe(HOST) and os.path.exists(VST3))
 
 
 def run_shootout(only, out):
-    subprocess.check_call([_exe(SHOOTOUT), SHOOTOUT_CONFIG, "--fixtures", M.CORPUS, "--only", only, "--target", "-9",
+    subprocess.check_call([built_exe(SHOOTOUT), SHOOTOUT_CONFIG, "--fixtures", M.CORPUS, "--only", only, "--target", "-9",
                            "--out", str(out)], cwd=M.ROOT, stdout=subprocess.DEVNULL)
