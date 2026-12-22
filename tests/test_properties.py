@@ -111,15 +111,20 @@ def _header_arrays():
             for m in re.finditer(r"constexpr double (\w+)\[\d+\] = \{(.*?)\};", text, re.S)}
 
 
+# The design solves a linear system, so its last digits depend on the maths library (1.8e-15 seen on macOS).
+# This is still about 240 dB below the filter's peak.
+FIR_TOL = 1e-12
+
+
 def test_tp_fir_header_is_generated_from_design():
     """cpp/include/osl/TpFir.h is what tools/tpfir.py designs (regenerate: python tools/tpfir.py)."""
     sys.path.insert(0, os.path.join(M.ROOT, "tools"))
     from tpfir import RATE_DESIGNS, meter_fir_44100, rate_fir, tp_fir
     arrays = _header_arrays()
-    np.testing.assert_allclose(arrays.pop("kH"), tp_fir(), rtol=0, atol=1e-15)
+    np.testing.assert_allclose(arrays.pop("kH"), tp_fir(), rtol=0, atol=FIR_TOL)
     for fs in RATE_DESIGNS:
-        np.testing.assert_allclose(arrays.pop(f"kH_{fs}"), rate_fir(fs), rtol=0, atol=1e-15)
-    np.testing.assert_allclose(arrays.pop("kHMeter_44100"), meter_fir_44100(), rtol=0, atol=1e-15)
+        np.testing.assert_allclose(arrays.pop(f"kH_{fs}"), rate_fir(fs), rtol=0, atol=FIR_TOL)
+    np.testing.assert_allclose(arrays.pop("kHMeter_44100"), meter_fir_44100(), rtol=0, atol=FIR_TOL)
     assert not arrays
 
 
