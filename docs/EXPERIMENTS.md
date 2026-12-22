@@ -89,6 +89,39 @@ Across **990 renders** of the default chain, no output sample exceeded the ceili
 
 **Caveat.** These rates come from resampling the 48 kHz corpus, so there is no content above 24 kHz. Real 96 kHz recordings can have ultrasonic energy, which the 2x FIR would treat differently.
 
+### #42: a TP FIR designed per sample rate (opt-in `tp.fir=1`)
+
+`tools/tpfir.py` now designs a table, and `TpFir.h` carries it; `lookahead_hann` picks the design for the session rate in `prepare()` when `tp.fir=1`. Each design is flat to 20 kHz at its own rate: **44.1 kHz** 4x, 160 taps (ripple 0.0045 dB, images ≤ −66 dB; the 48 kHz design read at 44.1 kHz is 0.64 dB down at 20 kHz); **88.2–192 kHz** 2x, 16 taps (ripple ≤ 0.0011 dB, images ≤ −78 dB). Other rates, and `tp.fir=0` (the default), use the shipped 48 kHz design, so the default output is unchanged (every stored render nulls exactly). With a FIR flat to 20 kHz at 44.1 kHz the HF guard keeps its 19 kHz corner there (17 kHz is only needed for the 48 kHz design).
+
+C++ engine, plugin default chain, `python tools/rates_grid.py` (11 signals × Input 0/6/12/18/24 × Character 0/50/100 = 165 points per row), worst 16x true peak; realtime on mix_edm at +12 dB, best of 7, single core:
+
+| rate | `tp.fir` | worst 16x TP | over | loudness vs `fir=0`: mean / worst | realtime | latency |
+|---|---|---|---|---|---|---|
+| 44.1 kHz | 0 | −0.643 | 0/165 | | x50 | 33 |
+| 44.1 kHz | 1 | −0.640 | 0/165 | +0.010 / +0.158 LU | x39 | 41 |
+| 48 kHz | 0 = 1 | −0.643 | 0/165 | identical | x46 | 35 |
+| 88.2 kHz | 0 | −0.646 | 0/165 | | x23 | 55 |
+| 88.2 kHz | 1 | −0.647 | 0/165 | +0.0004 / +0.008 LU | x34 | 47 |
+| 96 kHz | 0 | −0.647 | 0/165 | | x22 | 59 |
+| 96 kHz | 1 | −0.650 | 0/165 | +0.0003 / +0.008 LU | x35 | 51 |
+| 176.4 kHz | 0 | −0.650 | 0/165 | | x10 | 99 |
+| 176.4 kHz | 1 | −0.650 | 0/165 | +0.0004 / +0.006 LU | x14 | 91 |
+| 192 kHz | 0 | −0.650 | 0/165 | | x9 | 107 |
+| 192 kHz | 1 | −0.651 | 0/165 | +0.0004 / +0.006 LU | x13 | 99 |
+
+At 44.1 kHz the loudness comes from the HF corner, not the FIR, and the FIR is what makes the 19 kHz corner safe:
+
+| 44.1 kHz | worst 16x TP | loudness vs default: mean / worst |
+|---|---|---|
+| default (`fir=0`, corner 17 kHz) | −0.643 | |
+| `fir=1` (corner 19 kHz) | −0.640 | +0.010 / +0.158 LU |
+| `fir=1`, `hf_hz=17000` | −0.641 | −0.003 / −0.058 LU |
+| `fir=0`, `hf_hz=19000` | −0.615 | +0.014 / +0.218 LU |
+
+The #37 overshoot (`fir=0` at 19 kHz) no longer goes over since the interpolation of #44, but its margin is 0.015 dB against 0.040 with `fir=1`. Steady tones (fs/4, 0.99 fs/4, fs/6, fs/8, 9 and 15 kHz × 7 phases × +6/+12 dB, `tests/test_ceiling_corpus.py`): worst −0.640 at 44.1 kHz with `fir=1` (−0.647 with `fir=0`); at 88.2–192 kHz the 2x designs read within 0.005 dB of the 4x one (worst −0.724, −0.731, −0.764), so the parabolic interpolation covers 2x's larger between-point loss (up to 0.69 dB at fs/4).
+
+**Result.** Opt-in and measured; not listened to. `fir=1` keeps the ceiling at every rate with margin equal or better, runs 1.4–1.6x faster from 88.2 kHz up and 22 % slower at 44.1 kHz (160 taps against 96), and at 44.1 kHz is up to 0.16 LU louder at one grid point (0.010 LU on average) because the guard corner moves back to 19 kHz. Making it the default changes the sound at every rate except 48 kHz, so it needs a listen at 44.1 kHz first (#42).
+
 ## 5. True-peak overs on pure tones at fs/4 and fs/6 (issue #44): interpolation adopted
 
 The 4x detector reads between-point peaks low by up to 20·log10(cos(π f / 4 fs)): 0.17 dB at fs/4 and 0.075 dB at fs/6. The 0.05 dB guard doesn't cover that, so steady sines at those frequencies, at the worst phase, end up to 0.09 dB over the ceiling. Music doesn't trigger it: the corpus grid below has 0 overs at the default. `experiments/issue44.py` compares three fixes (Python; the default row matches the C++ engine exactly).

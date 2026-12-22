@@ -104,14 +104,34 @@ def test_tp_interpolator_is_flat():
     assert np.max(np.abs(20 * np.log10(H))) < 0.01
 
 
+def _header_arrays():
+    import re
+    text = open(os.path.join(M.ROOT, "cpp", "include", "osl", "TpFir.h")).read()
+    return {m.group(1): np.array([float(v) for v in m.group(2).replace("\n", "").split(",")])
+            for m in re.finditer(r"constexpr double (\w+)\[\d+\] = \{(.*?)\};", text, re.S)}
+
+
 def test_tp_fir_header_is_generated_from_design():
     """cpp/include/osl/TpFir.h is what tools/tpfir.py designs (regenerate: python tools/tpfir.py)."""
-    import re
     sys.path.insert(0, os.path.join(M.ROOT, "tools"))
-    from tpfir import tp_fir
-    text = open(os.path.join(M.ROOT, "cpp", "include", "osl", "TpFir.h")).read()
-    taps = [float(v) for v in re.findall(r"^\s+(-?[\d.e+-]+),?$", text, re.M)]
-    np.testing.assert_allclose(taps, tp_fir(), rtol=0, atol=1e-15)
+    from tpfir import RATE_DESIGNS, rate_fir, tp_fir
+    arrays = _header_arrays()
+    np.testing.assert_allclose(arrays.pop("kH"), tp_fir(), rtol=0, atol=1e-15)
+    for fs in RATE_DESIGNS:
+        np.testing.assert_allclose(arrays.pop(f"kH_{fs}"), rate_fir(fs), rtol=0, atol=1e-15)
+    assert not arrays
+
+
+def test_rate_designs_are_flat_to_20k():
+    """#42: each per-rate design is flat to 20 kHz at its own rate, within the shipped design's ripple
+    budget (0.01 dB, far inside the TP stage's 0.05 dB guard)."""
+    from scipy import signal
+    sys.path.insert(0, os.path.join(M.ROOT, "tools"))
+    from tpfir import RATE_DESIGNS, rate_fir
+    f = np.linspace(20, 20000, 2000)
+    for fs, (os_, _) in RATE_DESIGNS.items():
+        H = np.abs(signal.freqz(rate_fir(fs), worN=2 * np.pi * f / (fs * os_))[1]) / os_
+        assert np.max(np.abs(20 * np.log10(H))) < 0.01, fs
 
 
 @pytest.fixture(scope="module")

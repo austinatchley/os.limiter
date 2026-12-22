@@ -2,6 +2,7 @@
 grid (every fixture signal x Input 0..24 dB x Character 0/50/100), not only at the bench's drive. Also at
 44.1 kHz (issue #37: the TP FIR is designed at 48 kHz, so the HF guard's corner drops to 17 kHz there).
 And on steady tones at fs/4 and fs/6, where the 4x detector reads low between its points (issue #44).
+With tp.fir=1 (#42, opt-in) at 44.1 and 96 kHz on the corpus and at every designed rate on the tones.
 Renders with the C++ engine (osl_render).
 Run: python -m pytest tests/test_ceiling_corpus.py -q   (needs cpp/build/osl_render)
 """
@@ -29,9 +30,10 @@ CEILING_DB = -0.6
 
 
 @pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/osl_render first")
-@pytest.mark.parametrize("tp,fs", [("lookahead_hann", 48000), ("softclip_os", 48000),   # softclip_os: #25
-                                   ("lookahead_hann", 44100)])                        # 44.1 kHz: #37
-def test_plugin_holds_ceiling_on_16x(tmp_path, tp, fs):
+@pytest.mark.parametrize("tp,fs,fir", [("lookahead_hann", 48000, 0), ("softclip_os", 48000, 0),   # softclip_os: #25
+                                       ("lookahead_hann", 44100, 0),                           # 44.1 kHz: #37
+                                       ("lookahead_hann", 44100, 1), ("lookahead_hann", 96000, 1)])  # per-rate FIR: #42
+def test_plugin_holds_ceiling_on_16x(tmp_path, tp, fs, fir):
     items = M.normalise(M.load_fixtures())
     r = Fraction(fs, 48000)
     for name, (x, _) in items.items():
@@ -42,7 +44,8 @@ def test_plugin_holds_ceiling_on_16x(tmp_path, tp, fs):
         name, g, ch = job
         out = str(tmp_path / f"{name}_{g}_{ch}.out.wav")
         subprocess.run([BIN, str(tmp_path / f"{name}.wav"), out, f"input_gain_db={g}", f"character={ch}",
-                        f"ceiling_db={CEILING_DB}", *PLUGIN_DEFAULT, f"tp.type={tp}"], check=True, capture_output=True)
+                        f"ceiling_db={CEILING_DB}", *PLUGIN_DEFAULT, f"tp.type={tp}", f"tp.fir={fir}"], check=True,
+                       capture_output=True)
         y, _ = sf.read(out)
         os.remove(out)
         return name, g, ch, true_peak_ref_db(y)
@@ -55,9 +58,12 @@ def test_plugin_holds_ceiling_on_16x(tmp_path, tp, fs):
 
 
 @pytest.mark.skipif(not os.path.exists(BIN), reason="build cpp/build/osl_render first")
-@pytest.mark.parametrize("fs", [44100, 48000, 96000])
-def test_plugin_holds_ceiling_on_tones(tmp_path, fs):
-    """#44: the grid that went 0.09 dB over with the plain 4x detector (12 of 84 at 44.1 and 48 kHz)."""
+@pytest.mark.parametrize("fs,fir", [(44100, 0), (48000, 0), (96000, 0),
+                                    (44100, 1), (88200, 1), (96000, 1), (192000, 1)])   # per-rate FIR (#42)
+def test_plugin_holds_ceiling_on_tones(tmp_path, fs, fir):
+    """#44: the grid that went 0.09 dB over with the plain 4x detector (12 of 84 at 44.1 and 48 kHz). With
+    tp.fir=1 the detector is 2x from 88.2 kHz up, where points read up to 0.69 dB low at fs/4 before the
+    parabolic interpolation."""
     t = np.arange(int(1.5 * fs)) / fs
     n = int(0.3 * fs)
     w = 0.5 - 0.5 * np.cos(np.pi * np.arange(n) / n)
@@ -75,7 +81,7 @@ def test_plugin_holds_ceiling_on_tones(tmp_path, fs):
         name, g = job
         out = f"{name}.{g}.out.wav"
         subprocess.run([BIN, name, out, f"input_gain_db={g}", f"ceiling_db={CEILING_DB}", *PLUGIN_DEFAULT,
-                        "tp.type=lookahead_hann"], check=True, capture_output=True)
+                        "tp.type=lookahead_hann", f"tp.fir={fir}"], check=True, capture_output=True)
         y, _ = sf.read(out)
         os.remove(out)
         return os.path.basename(name), g, true_peak_ref_db(y)
