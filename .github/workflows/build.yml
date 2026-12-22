@@ -35,7 +35,7 @@ jobs:
         run: |
           cmake -S plugin -B plugin/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build plugin/build --target OsLimiter_VST3 osl_host_render osl_shootout osl_plugin_selftest osl_ui_snapshot
-      - name: Test suite (pytest drives the built binaries: properties, stored renders, analysis, bench, shootout, CLI, plugin)
+      - name: "Test suite (pytest drives the built binaries: properties, stored renders, analysis, bench, shootout, CLI, plugin)"
         # Tests skip themselves when a binary is missing; in CI a skip means a broken build, so fail on it.
         run: |
           python -m pytest -q -rs 2>&1 | tee pytest.log
