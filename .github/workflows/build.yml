@@ -25,7 +25,7 @@ jobs:
             libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
             libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
       - name: Python packages
-        run: pip install numpy scipy soundfile pandas pytest pyebur128==0.1.1   # test harness only (the DSP is C++); pyebur128: libebur128 as an independent loudness reference
+        run: pip install numpy scipy soundfile pandas pytest pytest-xdist pyebur128==0.1.1   # test harness only (the DSP is C++); pyebur128: libebur128 as an independent loudness reference
       - name: Engine build and tests (GCC)
         run: |
           cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -36,7 +36,10 @@ jobs:
           cmake -S plugin -B plugin/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build plugin/build --target OsLimiter_VST3 osl_host_render osl_shootout osl_plugin_selftest osl_ui_snapshot
       - name: "Test suite (pytest drives the built binaries: properties, stored renders, analysis, bench, shootout, CLI, plugin)"
-        run: python -m pytest -q
+        # One worker per core; worksteal because a few ceiling grids take far longer than the rest.
+        env:
+          OPENBLAS_NUM_THREADS: 1
+        run: python -m pytest -q -n auto --dist worksteal --durations=10
       - name: pluginval (strictness 10)
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Linux.zip
