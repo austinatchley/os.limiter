@@ -1,0 +1,106 @@
+<body><script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+// Knobs and keys, lit like a product photo and seen from slightly above. render.js saves the pictures.
+import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const LEAN = 0.34;  // how far a point one unit above the plate moves up in the picture (view::Hardware.h uses it)
+
+function studio(renderer) {  // softboxes in a dark room
+  const room = new T.Scene();
+  room.background = new T.Color('#0a0c0e');
+  const box = (x, y, z, w, h, colour, power) => {
+    const m = new T.Mesh(new T.PlaneGeometry(w, h),
+                         new T.MeshBasicMaterial({color: new T.Color(colour).multiplyScalar(power), side: T.DoubleSide}));
+    m.position.set(x, y, z); m.lookAt(0, 0, 0); room.add(m);
+  };
+  box(0, 10, 4, 13, 4, '#f2f7f8', 10);       // overhead
+  box(-9, 5, 6, 3, 9, '#dcebf0', 4);         // key, left
+  box(10, 0, 4, 1.6, 9, '#ffdcb0', 3.2);     // warm rim, right
+  box(-10, -5, 3, 2, 6, '#8fe9d2', 1.8);     // mint kick, lower left
+  box(0, 4, 14, 14, 5, '#cfd9de', 1.5);      // behind the camera: a sheen on flat tops
+  box(0, -8, 5, 12, 2.5, '#b9c6ce', 1.9);    // below: shows the grip
+  return new T.PMREMGenerator(renderer).fromScene(room, 0.03).texture;
+}
+
+function shoot(object, width, height, viewHeight, centreY = 0) {
+  const r = new T.WebGLRenderer({antialias: true, alpha: true, preserveDrawingBuffer: true});
+  r.setSize(width, height); r.setClearColor(0, 0);
+  r.toneMapping = T.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+  const scene = new T.Scene();
+  scene.environment = studio(r);
+  const key = new T.DirectionalLight('#fff', 1.3); key.position.set(-3, 7, 6); scene.add(key, object);
+  const h = viewHeight / 2, w = h * width / height;
+  const camera = new T.OrthographicCamera(-w, w, centreY + h, centreY - h, 0.1, 100);
+  camera.position.z = 20; camera.updateMatrixWorld();
+  // Lean the picture, not the parts: what is above the plate moves up, and the plate stays undistorted
+  const lean = new T.Matrix4().set(1,0,0,0, 0,1,LEAN,20*LEAN, 0,0,1,0, 0,0,0,1);
+  camera.projectionMatrix.multiply(lean); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  r.render(scene, camera);
+  const url = r.domElement.toDataURL('image/png');
+  r.dispose(); r.forceContextLoss();
+  return url;
+}
+
+// A turned metal top: light gathers in opposite wedges, and fine rings catch it. It stays put while the knob turns.
+function spunTexture(size, base) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), m = size / 2;
+  g.fillStyle = base; g.fillRect(0, 0, size, size);
+  const sheen = g.createConicGradient(-Math.PI / 2, m, m);
+  [[0, .34], [.07, .16], [.16, .03], [.27, .10], [.36, .02], [.5, .20], [.63, .02], [.73, .13], [.84, .03], [.93, .16], [1, .34]]
+    .forEach(([at, a]) => sheen.addColorStop(at, `rgba(205,222,232,${a})`));
+  g.fillStyle = sheen; g.fillRect(0, 0, size, size);
+  let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let r = 2; r < m; r += size / 420) {
+    const light = random();
+    g.strokeStyle = light > .5 ? `rgba(255,255,255,${.05 * light})` : `rgba(0,0,0,${.16 * (1 - light)})`;
+    g.lineWidth = size / 480; g.beginPath(); g.arc(m, m, r, 0, 7); g.stroke();
+  }
+  const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// Radius 1 at the plate. `turn` is in teeth, 0 to 1.
+function knob({teeth, height, turn}) {
+  const g = new T.Group(), lathe = (points, material) => {
+    const m = new T.Mesh(new T.LatheGeometry(points.map(p => new T.Vector2(...p)), 160), material);
+    m.rotation.x = Math.PI / 2; g.add(m); return m;
+  };
+  const rubber = new T.MeshStandardMaterial({color: '#23272b', metalness: .5, roughness: .45});
+  const polished = new T.MeshStandardMaterial({color: '#aab4bb', metalness: 1, roughness: .17});
+  const H = height;
+  lathe([[1.0, 0], [1.0, .05], [.985, .08], [.93, .10], [.915, H - .10], [.90, H - .07]], rubber);
+  lathe([[.90, H - .07], [.895, H - .045], [.835, H + .005], [.825, H + .005]], polished);          // chamfer
+  const cap = new T.Mesh(new T.CircleGeometry(.828, 160), new T.MeshStandardMaterial(
+    {map: spunTexture(1024, '#474f57'), metalness: .55, roughness: .42, envMapIntensity: .75}));
+  cap.position.z = H + .004; g.add(cap);
+  const tooth = new T.CapsuleGeometry(.0215 * 56 / teeth, H - .27, 3, 8); tooth.rotateX(Math.PI / 2);
+  const grip = new T.InstancedMesh(tooth, new T.MeshStandardMaterial({color: '#6a737b', metalness: .9, roughness: .3}), teeth);
+  const place = new T.Matrix4();
+  for (let i = 0; i < teeth; i++) {
+    const a = (i - turn) / teeth * 2 * Math.PI;
+    place.setPosition(Math.cos(a) * .925, Math.sin(a) * .925, H / 2 - .005);
+    grip.setMatrixAt(i, place);
+  }
+  g.add(grip);
+  return g;
+}
+
+// A key cap in its slot, 6 wide and 1 high. State: up, down, lit.
+function key(state) {
+  const g = new T.Group(), lit = state === 'lit', depth = state === 'up' ? .20 : .09;
+  const cap = new T.Mesh(new RoundedBoxGeometry(5.86, .86, .5, 12, .11), new T.MeshPhysicalMaterial(
+    lit ? {color: '#1f3f38', metalness: .3, roughness: .42, emissive: '#0d3a31', emissiveIntensity: .32, clearcoat: .5, clearcoatRoughness: .25}
+        : {color: '#4a5259', metalness: .5, roughness: .45, clearcoat: .3, clearcoatRoughness: .4}));
+  cap.position.set(0, -LEAN * depth * .5, depth - .25);
+  g.add(cap);
+  return g;
+}
+
+window.pictures = {
+  knob: o => shoot(knob(o), o.size, o.size, 2.9, 0.12),
+  key: o => shoot(key(o.state), 1560, 312, 1.2),
+};
+window.ready = true;
+</script>

@@ -197,7 +197,7 @@ Every number on the panel is measured, not estimated:
 - **History**: 8 s of output level (input as an outline), stage-1 GR from the top in amber, and the TP stage's extra reduction stacked in coral. Ideally the coral is rare.
 - **Gain response**: the Character panel runs a private copy of the current engine on a 55 Hz burst whenever Character or an engine switch changes, and plots its gain. Low Character shows gain ripple inside each bass cycle; high Character shows one smooth movement. This is the sub-bass window, made visible.
 - **Meters**: input peak (post gain), stage-1 GR, TP-stage GR, output true peak with a ceiling tick, which moves down with Output and Gain Match. The audio thread folds peaks into atomics and the UI takes and resets them, so no transient is missed between frames.
-- The editor scales freely (75–200 %, fixed aspect) and is entirely vector-drawn. Every control has a tooltip explaining what it does to the signal.
+- The editor scales freely (75–200 %, fixed aspect). The knobs, keys and metal are our own 3D renders, shared with os.particle-bus: to change them, edit `art/parts.html` or `art/finish.py`, then run `npm install && npm run render` in `art`. Every control has a tooltip explaining what it does to the signal.
 
 Re-render the screenshot from any audio file (on Linux, run under Xvfb):
 

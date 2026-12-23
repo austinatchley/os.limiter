@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "ui/Panel.h"
 #include "ui/Theme.h"
 #include "ui/Widgets.h"
 #include "ui/Header.h"
@@ -21,7 +22,7 @@ private:
         explicit Body(OsLimiterProcessor&);
         void paint(juce::Graphics&) override;
         void resized() override;
-        void paintFaceplate(juce::Graphics&);
+        void paintSurfaces(juce::Graphics&);
         void paintHeader(juce::Graphics&);
         void paintFooter(juce::Graphics&);
         void paintChips(juce::Graphics&);
@@ -43,6 +44,7 @@ private:
         juce::ComboBox devSm, devRel, devWin, devDet, devTp;
         std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> devAtt;
         juce::Rectangle<int> secGain, secLoud, secChar, secLink, secMeter, footer;
+        ui::Plate plate;
     };
 
     void timerCallback() override;

@@ -23,6 +23,10 @@ juce_add_binary_data(OslFonts SOURCES
   Resources/fonts/Inter-Regular.ttf Resources/fonts/Inter-SemiBold.ttf
   Resources/fonts/JetBrainsMono-Regular.ttf Resources/fonts/JetBrainsMono-Bold.ttf)
 set_target_properties(OslFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Knobs, keys and surfaces, rendered by art/
+file(GLOB PANEL_ART CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Resources/panel/*.png ${CMAKE_CURRENT_SOURCE_DIR}/Resources/panel/*.jpg)
+juce_add_binary_data(PanelArt HEADER_NAME PanelArt.h NAMESPACE PanelArt SOURCES ${PANEL_ART})
+set_target_properties(PanelArt PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 juce_add_plugin(OsLimiter
   COMPANY_NAME "os.10"
@@ -39,7 +43,7 @@ juce_add_plugin(OsLimiter
 target_sources(OsLimiter PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 target_include_directories(OsLimiter PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
 target_compile_definitions(OsLimiter PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
-target_link_libraries(OsLimiter PRIVATE OslFonts juce::juce_audio_utils juce::juce_dsp
+target_link_libraries(OsLimiter PRIVATE OslFonts PanelArt juce::juce_audio_utils juce::juce_dsp
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 # Offline host for parity tests / batch renders through the real plugin binary
@@ -70,7 +74,7 @@ target_sources(osl_ui_snapshot PRIVATE tools/UiSnapshot.cpp Source/PluginProcess
 target_include_directories(osl_ui_snapshot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/include)
 target_compile_definitions(osl_ui_snapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
   JucePlugin_Name="os.limiter" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
-target_link_libraries(osl_ui_snapshot PRIVATE OslFonts juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
+target_link_libraries(osl_ui_snapshot PRIVATE OslFonts PanelArt juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
   PUBLIC juce::juce_recommended_config_flags)
 
 # Presets / A-B / state round-trip tests on the real processor
@@ -80,4 +84,4 @@ target_include_directories(osl_plugin_selftest PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(osl_plugin_selftest SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/third_party)
 target_compile_definitions(osl_plugin_selftest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JucePlugin_VersionString="${PROJECT_VERSION}"
   JucePlugin_Name="os.limiter" JUCE_STANDALONE_APPLICATION=1)
-target_link_libraries(osl_plugin_selftest PRIVATE OslFonts juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)
+target_link_libraries(osl_plugin_selftest PRIVATE OslFonts PanelArt juce::juce_audio_utils juce::juce_dsp PUBLIC juce::juce_recommended_config_flags)

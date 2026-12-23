@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "description": "Renders the panel's knobs and keys. Only needed to change how they look.",
+  "scripts": {"render": "node render.js && python finish.py"},
+  "dependencies": {"playwright": "*", "three": "^0.170.0"}
+}
