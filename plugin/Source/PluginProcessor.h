@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <limits>
 #include <memory>
 
 #include "osl/Limiter.h"
@@ -49,25 +50,29 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     PresetManager presets{apvts};
     ABCompare ab{apvts};
+
     // Meter feed: audio thread folds peaks in (max-hold), the editor takes and resets them, so no
     // transient is lost between UI frames regardless of block size.
-    struct PeakAtom {
-        std::atomic<float> v;
-        explicit PeakAtom(float floor) : v(floor), floor_(floor) {}
+    class PeakAtom {
+    public:
+        explicit PeakAtom(float floor) : value_(floor), floor_(floor) {}
         void hold(float x) {
-            float c = v.load(std::memory_order_relaxed);
-            while (x > c && !v.compare_exchange_weak(c, x)) {
+            float current = value_.load(std::memory_order_relaxed);
+            while (x > current && !value_.compare_exchange_weak(current, x)) {
             }
         }
-        float take() { return v.exchange(floor_); }
+        float take() { return value_.exchange(floor_); }
+
+    private:
+        std::atomic<float> value_;
         float floor_;
     };
     PeakAtom grDb{0.f}, tpGrDb{0.f}, inDb{-100.f}, outTpDb{-100.f};
     PeakAtom limTpDb{-100.f};         // true peak before Output / Gain Match: what the ceiling applies to
     std::atomic<float> outGainDb{0};  // Output and Gain Match combined, as applied now
-    std::atomic<float> lufsM{-100}, lufsS{-100}, lufsI{-100}, corr{1}, linkLambda{0}, windowMs{0};
+    std::atomic<float> lufsM{-100}, lufsS{-100}, lufsI{-100}, corr{1}, linkAmount{0}, windowMs{0};
     std::atomic<bool> resetLoudness{false};
-    double sampleRate() const { return fs_; }
+    double sampleRate() const { return sampleRate_; }
     osl::Config buildConfig() const;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -76,19 +81,30 @@ private:
     void parameterChanged(const juce::String& id, float) override;
     void handleAsyncUpdate() override;  // message thread: rebuild engine
     void timerCallback() override;
-    void applyLiveParams(osl::Limiter&);
+    float parameter(const juce::String& id) const { return apvts.getRawParameterValue(id)->load(); }
+
+    // The parts of processBlock (audio thread)
+    void adoptPendingEngine();
+    void applyLiveParams();
+    void meterInput(const juce::AudioBuffer<float>&);
+    void meterLimiter(const float* left, const float* right, int frames);
+    void applyOutputStage(float* left, float* right, int frames);
 
     std::unique_ptr<osl::Limiter> active_;         // owned by audio thread while playing
     std::atomic<osl::Limiter*> pending_{nullptr};  // message -> audio
     std::atomic<osl::Limiter*> retired_{nullptr};  // audio -> message
-    double fs_ = 48000;
+    double sampleRate_ = 48000;
     int maxBlock_ = 512;
-    std::atomic<bool> liveDirty_{true};
-    OutputStage out_;
-    osl::LoudnessMeter loud_;
-    osl::TruePeakMeter tpMeter_;
-    float lastChar_ = -1, lastGain_ = -1000, lastCeil_ = -1000;
-    int lastLink_ = -1;
+    OutputStage outputStage_;
+    osl::LoudnessMeter loudness_;
+    osl::TruePeakMeter truePeak_;
+
+    // The parameter values the active engine has; NaN: not set yet, so the next block sets them.
+    struct LiveParams {
+        static constexpr float kUnset = std::numeric_limits<float>::quiet_NaN();
+        float inputDb = kUnset, ceilingDb = kUnset, character = kUnset, link = kUnset;
+    };
+    LiveParams live_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OsLimiterProcessor)
 };

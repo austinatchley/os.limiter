@@ -26,44 +26,35 @@ if(OSL_RTSAN)
   add_compile_options(-fsanitize=realtime)
   add_link_options(-fsanitize=realtime)
 endif()
-add_library(osl_core INTERFACE)
-target_include_directories(osl_core INTERFACE include)
 # OSL_WERROR_CLANG: the strict set with clang, whose -Wconversion also turns on -Wsign-conversion
-# (#12). Int-indexed engine buffers go through osl::IVec so the engine stays clean under it.
+# (#12). Buffers indexed by int go through osl::IndexedVector so the engine stays clean under it.
 option(OSL_WERROR_CLANG "Strict warnings as errors (clang, includes -Wsign-conversion)" OFF)
 if(OSL_WERROR_CLANG AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wconversion -Wshadow -Wdouble-promotion -Werror)
 endif()
-add_executable(osl_render tools/osl_render.cpp)
-target_link_libraries(osl_render osl_core)
-if(NOT MSVC)
-  target_compile_options(osl_render PRIVATE -O2 -Wall -Wextra)
-endif()
-add_executable(osl_analyze tools/osl_analyze.cpp)
-target_link_libraries(osl_analyze osl_core)
-add_executable(osl_process tools/osl_process.cpp)
-target_link_libraries(osl_process osl_core)
-add_executable(osl_bench tools/osl_bench.cpp)
-target_link_libraries(osl_bench osl_core)
-add_executable(osl_convert tools/osl_convert.cpp)
-target_link_libraries(osl_convert osl_core)
-if(NOT MSVC)
-  target_compile_options(osl_convert PRIVATE -O2 -Wall -Wextra)
-endif()
-add_executable(osl_meter tools/osl_meter.cpp)
-target_link_libraries(osl_meter osl_core)
-add_executable(osl_tests tests/test_core.cpp)
-target_link_libraries(osl_tests osl_core)
-add_executable(osl_cpubench tools/osl_cpubench.cpp)
-target_link_libraries(osl_cpubench osl_core)
+
+add_library(osl_core INTERFACE)
+target_include_directories(osl_core INTERFACE include)
+
+# The command-line tools: osl_<name> from tools/osl_<name>.cpp
+foreach(tool render process convert meter analyze bench compare cpubench)
+  add_executable(osl_${tool} tools/osl_${tool}.cpp)
+  target_link_libraries(osl_${tool} osl_core)
+  if(NOT MSVC)
+    target_compile_options(osl_${tool} PRIVATE -Wall -Wextra)
+  endif()
+endforeach()
 target_compile_definitions(osl_cpubench PRIVATE OSL_PROFILE_SLOTS)
 if(NOT MSVC)
-  target_compile_options(osl_cpubench PRIVATE -O2)   # timings mean nothing unoptimised, whatever the build type
+  # optimised whatever the build type: timings mean nothing otherwise
+  target_compile_options(osl_cpubench PRIVATE -O2)
+  target_compile_options(osl_render PRIVATE -O2)
 endif()
-add_executable(osl_compare tools/osl_compare.cpp)
-if(NOT MSVC)
-  target_compile_options(osl_compare PRIVATE -O2 -Wall -Wextra)
-endif()
+
+add_executable(osl_tests tests/main.cpp tests/test_ceiling.cpp tests/test_config.cpp tests/test_latency.cpp
+               tests/test_offline.cpp tests/test_realtime.cpp)
+target_link_libraries(osl_tests osl_core)
+target_include_directories(osl_tests SYSTEM PRIVATE third_party)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   # osl_tests replaces global operator new/delete with a malloc/free pair to count allocations; GCC
   # cannot see they match.
@@ -79,16 +70,18 @@ if(OSL_RTSAN)
   set_tests_properties(rtsan_selfcheck PROPERTIES WILL_FAIL TRUE)
 endif()
 
-# osl_bench against the stored results, without Python (ctest --test-dir cpp/build).
-# Keep the arguments in step with EXPECTED_RUNS in tools/regen_fixtures.py.
+# osl_bench against the stored results, without Python (ctest --test-dir cpp/build). Each line of runs.txt
+# is a name and the arguments, the first of which is the mode.
 set(OSL_REPO ${CMAKE_CURRENT_SOURCE_DIR}/..)
-set(OSL_BENCH_preset_iso preset presets/recommended.json presets/punchy.json presets/sub_safe.json
-    presets/classic.json presets/al1_style.json --iso)
-set(OSL_BENCH_ofat ofat --only mix_edm,src_kick,src_bass,probe_sub41)
-foreach(run preset_iso ofat)
-  list(GET OSL_BENCH_${run} 0 mode)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OSL_REPO}/fixtures/expected/runs.txt)
+file(STRINGS ${OSL_REPO}/fixtures/expected/runs.txt bench_runs REGEX "^[^#]")
+foreach(line ${bench_runs})
+  separate_arguments(args UNIX_COMMAND "${line}")
+  list(GET args 0 run)
+  list(GET args 1 mode)
+  list(REMOVE_AT args 0)
   set(dir ${CMAKE_CURRENT_BINARY_DIR}/bench_check/${run})
-  add_test(NAME bench_run_${run} COMMAND osl_bench ${OSL_BENCH_${run}} --fixtures fixtures/corpus --out ${dir}
+  add_test(NAME bench_run_${run} COMMAND osl_bench ${args} --fixtures fixtures/corpus --out ${dir}
            WORKING_DIRECTORY ${OSL_REPO})
   add_test(NAME bench_matches_expected_${run}
            COMMAND osl_compare ${OSL_REPO}/fixtures/expected/${run} ${dir} ${mode})
