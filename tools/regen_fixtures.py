@@ -10,114 +10,99 @@ Build first (cmake --build cpp/build; the shootout also needs the plugin build).
 reference changes what the tests accept: say why in the PR, with the measurements.
 """
 import argparse
-import glob
 import json
 import os
-import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
-import numpy as np
 import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import measure as M  # noqa: E402
 import references as R  # noqa: E402
+from binaries import engine_tool  # noqa: E402
 
-BUILD = os.path.join(ROOT, "cpp", "build")
+
+def write_json(path, data, **options):
+    with open(path, "w") as file:
+        json.dump(data, file, **options)
+    print("wrote", path)
 
 
-def _render_file(x, sets, fs=M.FS, block=R.PARITY_BLOCK):
-    with tempfile.TemporaryDirectory() as d:
-        fi, fo = os.path.join(d, "in.wav"), os.path.join(d, "out.wav")
-        sf.write(fi, x.astype(np.float32), fs, subtype="FLOAT")
-        subprocess.run([M.RENDER, fi, fo, "--block", str(block), *sets], check=True, capture_output=True)
-        return sf.read(fo, always_2d=True)[0]
+def parity():
+    items = R.parity_items()
+    cases = {R.combo_id(sets): {name: M.fingerprint(R.parity_render(items[name][0], sets)) for name in R.SIGNALS}
+             for sets in R.COMBOS}
+    tones = {str(interp): {name: M.fingerprint(R.parity_render(x, R.tone_sets(interp)))
+                           for name, x in R.tones().items()} for interp in (1, 0)}
+    write_json(os.path.join(R.REF, "parity.json"),
+               {"_doc": __doc__.splitlines()[0], "signals": R.SIGNALS, "cases": cases, "tones": tones})
+
+
+def cli():
+    cases = {}
+    for args in R.CLI_CASES:
+        with tempfile.TemporaryDirectory() as folder:
+            printed, files = R.run_cli(args, folder)
+            cases[" ".join(args)] = {"stdout": printed, "subtype": sf.info(files["out"]).subtype,
+                                     **{name: M.fingerprint(M.read_audio(path)) for name, path in files.items()}}
+    write_json(os.path.join(R.REF, "cli.json"), cases)
+
+
+def shootout():
+    for only in R.SHOOTOUT_ONLY:
+        stored = R.shootout_folder(only)
+        with tempfile.TemporaryDirectory() as folder:
+            R.run_shootout(only, folder)
+            os.makedirs(stored, exist_ok=True)
+            for report in ("shootout.md", "shootout.csv"):
+                shutil.copy(os.path.join(folder, report), stored)
+            wavs = {name: R.describe_wav(os.path.join(folder, name)) for name in R.wav_files(folder)}
+            write_json(os.path.join(stored, "wavs.json"), wavs)
 
 
 def references():
     os.makedirs(R.REF, exist_ok=True)
-    items = R.parity_items()
-    parity = {"_doc": __doc__.splitlines()[0], "signals": R.SIGNALS, "cases": {}, "tones": {}}
-    for sets in R.COMBOS:
-        parity["cases"][R.combo_id(sets)] = {s: M.fingerprint(_render_file(items[s][0], sets)) for s in R.SIGNALS}
-    for interp in (1, 0):
-        parity["tones"][str(interp)] = {tid: M.fingerprint(_render_file(x, R.tone_sets(interp)))
-                                        for tid, x in R.tones().items()}
-    json.dump(parity, open(os.path.join(R.REF, "parity.json"), "w"))
-
-    cli = {}
-    with tempfile.TemporaryDirectory() as d:
-        for args in R.CLI_CASES:
-            o, n, g = (os.path.join(d, f"{k}.wav") for k in ("out", "null", "gr"))
-            r = subprocess.run([M.PROCESS, R.CLI_SRC, o, *args, "--null", n, "--gr", g], cwd=ROOT,
-                               capture_output=True, text=True, check=True)
-            cli[" ".join(args)] = {"stdout": r.stdout, "subtype": sf.info(o).subtype,
-                                   **{k: M.fingerprint(sf.read(p, always_2d=True)[0]) for k, p in
-                                      (("out", o), ("null", n), ("gr", g))}}
-    json.dump(cli, open(os.path.join(R.REF, "cli.json"), "w"))
-
-    for only in R.SHOOTOUT_ONLY:
-        dst = os.path.join(R.REF, "shootout", only.replace("=", "_"))
-        shutil.rmtree(dst, ignore_errors=True)
-        with tempfile.TemporaryDirectory() as d:
-            R.run_shootout(only, d)
-            os.makedirs(dst)
-            for f in ("shootout.md", "shootout.csv"):
-                shutil.copy(os.path.join(d, f), dst)
-            wavs = {}
-            for f in sorted(glob.glob(os.path.join(d, "**", "*.wav"), recursive=True)):
-                y, fs = sf.read(f, always_2d=True)
-                wavs[os.path.relpath(f, d)] = {"fs": fs, "subtype": sf.info(f).subtype, **M.fingerprint(y)}
-            json.dump(wavs, open(os.path.join(dst, "wavs.json"), "w"))
-    print("wrote", R.REF)
-
-
-# Keep in step with the bench tests in cpp/CMakeLists.txt.
-EXPECTED_RUNS = {
-    "preset_iso": ["preset", "presets/recommended.json", "presets/punchy.json", "presets/sub_safe.json",
-                   "presets/classic.json", "presets/al1_style.json", "--iso"],
-    "ofat": ["ofat", "--only", "mix_edm,src_kick,src_bass,probe_sub41"],
-}
+    parity()
+    cli()
+    shootout()
 
 
 def expected():
-    for tag, args in EXPECTED_RUNS.items():
-        d = os.path.join(ROOT, "fixtures", "expected", tag)
-        shutil.rmtree(d, ignore_errors=True)
-        subprocess.check_call([os.path.join(BUILD, "osl_bench"), *args, "--fixtures", "fixtures/corpus", "--out", d],
-                              cwd=ROOT)
-        for f in os.listdir(d):
-            if not re.match(r"(results|leaderboard)_", f):
-                p = os.path.join(d, f)
-                shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
-        print("expected outputs in", d)
+    for name, args in R.bench_runs().items():
+        stored = os.path.join(R.EXPECTED, name)
+        with tempfile.TemporaryDirectory() as folder:
+            R.run_bench(args, folder)
+            os.makedirs(stored, exist_ok=True)
+            for file in (f"results_{args[0]}.csv", f"leaderboard_{args[0]}.md"):
+                shutil.copy(os.path.join(folder, file), stored)
+        print("wrote", stored)
 
 
 def analysis():
-    d = os.path.join(ROOT, "fixtures", "analysis")
-    p = os.path.join(d, "expected.json")
-    man = json.load(open(p))
-    out = subprocess.check_output([os.path.join(BUILD, "osl_analyze"), "--dump", d], text=True)
-    vals = {}
-    for line in out.splitlines():
-        case, key, v = line.split()
-        vals.setdefault(case, {})[key] = None if v.lower() == "nan" else float(v)
-    for case, c in man["cases"].items():
-        c["expected"] = {k: vals[case][k] for k in c["expected"]}
-    man["_doc"] = "inputs frozen; values from python tools/regen_fixtures.py analysis; checked by osl_analyze --check"
-    json.dump(man, open(p, "w"), indent=1)
-    print("wrote", p)
+    folder = os.path.join(ROOT, "fixtures", "analysis")
+    path = os.path.join(folder, "expected.json")
+    with open(path) as file:
+        manifest = json.load(file)
+    values = {}
+    for line in M.run(engine_tool("osl_analyze"), "--dump", folder).stdout.splitlines():
+        case, metric, value = line.split()
+        values[case, metric] = None if value.lower() == "nan" else float(value)
+    for case, entry in manifest["cases"].items():
+        entry["expected"] = {metric: values[case, metric] for metric in entry["expected"]}
+    manifest["_doc"] = "inputs frozen; values from python tools/regen_fixtures.py analysis; " \
+                       "checked by osl_analyze --check"
+    write_json(path, manifest, indent=1)
 
 
 def cpu():
-    subprocess.check_call([os.path.join(BUILD, "osl_cpubench"), "--write", "fixtures/expected/cpu.json"], cwd=ROOT)
+    print(M.run(engine_tool("osl_cpubench"), "--write", "fixtures/expected/cpu.json").stdout)
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["references", "expected", "analysis", "cpu"])
-    {"references": references, "expected": expected, "analysis": analysis, "cpu": cpu}[ap.parse_args().what]()
+    commands = {"references": references, "expected": expected, "analysis": analysis, "cpu": cpu}
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("what", choices=commands)
+    commands[parser.parse_args().what]()

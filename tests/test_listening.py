@@ -1,7 +1,5 @@
 """listening/listen.py: finds sets of renders, serves only their audio, and keeps the answers."""
 import json
-import os
-import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -10,8 +8,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "listening"))
-import listen  # noqa: E402
+import listen
 
 
 @pytest.fixture

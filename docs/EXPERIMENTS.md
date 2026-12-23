@@ -47,7 +47,7 @@ At Character 0, the LF path takes sub_h3 from -36.2 to -55.4 for +0.07 dB of dri
 
 ## 3. Sample-peak backstop clip after the TP stage (FFmpeg): not ported
 
-Across **990 renders** of the default chain, no output sample exceeded the ceiling: 6 sample rates × 11 signals × Input 0/6/12/18/24 dB × Character 0/50/100, C++ engine, `experiments/rates_grid.py`. The worst sample peak is -0.650 dBFS, which is the ceiling minus `guard_db`. Hostile input (NaN, inf, full-scale square) is already covered by `osl_tests` §4. A backstop would never engage with the default sound, so it would add nothing. It could still matter for `tp.type=none`, which has no ceiling by design.
+Across **990 renders** of the default chain, no output sample exceeded the ceiling: 6 sample rates × 11 signals × Input 0/6/12/18/24 dB × Character 0/50/100, C++ engine, `experiments/rates_grid.py`. The worst sample peak is -0.650 dBFS, which is the ceiling minus `guard_db`. Hostile input (NaN, inf, full-scale square) is already covered by `osl_tests` (`test_ceiling.cpp`). A backstop would never engage with the default sound, so it would add nothing. It could still matter for `tp.type=none`, which has no ceiling by design.
 
 ## 4. TP oversampling by sample rate (libebur128): measured, adopted with a wider FIR (#42)
 
