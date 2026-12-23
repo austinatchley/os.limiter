@@ -133,17 +133,22 @@ def render_with_traces(x, sets=(), fs=FS):
 
 # ---- measurements -------------------------------------------------------------------------------
 
-def true_peak_ref_db(x, os_=16):
-    """High-precision continuous-time TP reference (16x, long Kaiser FIR). Stricter than any
+def true_peak_ref_db(x):
+    """High-precision continuous-time TP reference (16x, long Kaiser FIR) of [n] or [n, 2]. Stricter than any
     4x BS.1770 meter, which can under-read near-Nyquist content by up to ~0.6 dB."""
-    h = signal.firwin(16 * 64 + 1, 1 / os_, window=("kaiser", 12)) * os_
-    d = (len(h) - 1) // 2
-    m = 0.0
-    for ch in range(x.shape[1] if x.ndim == 2 else 1):
-        v = x[:, ch] if x.ndim == 2 else x
-        u = signal.upfirdn(h, v, os_)[d:d + os_ * len(v)]
-        m = max(m, float(np.max(np.abs(u))))
-    return float(db(m))
+    channels = x.T if x.ndim == 2 else [x]
+    return float(db(max(_peak_16x(channel) for channel in channels)))
+
+
+def _peak_16x(x, factor=16, reach=32, chunk=8192):
+    """Largest |sample| of `x` upsampled by `factor`, with an FIR that spans `reach` samples to each side.
+
+    The same sums as scipy.signal.upfirdn, as matrix products because this meter is most of the suite's work:
+    row n of `windows` is the input around sample n, and column p of `taps` gives the point p/factor after it."""
+    fir = signal.firwin(2 * reach * factor + 1, 1 / factor, window=("kaiser", 12)) * factor
+    taps = np.append(fir, np.zeros(factor - 1)).reshape(-1, factor)[::-1]
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(x, reach), 2 * reach + 1)
+    return max(np.abs(windows[start:start + chunk] @ taps).max() for start in range(0, len(x), chunk))
 
 
 class MeterReading:

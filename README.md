@@ -60,7 +60,7 @@ DESIGN.md            DSP research and rationale; TESTING.md: the full agentic + 
 ## Quick start (on your machine)
 
 ```bash
-pip install numpy scipy soundfile pandas pytest pyebur128   # test harness only
+pip install numpy scipy soundfile pandas pytest pytest-xdist pyebur128   # test harness only
 ```
 
 ```bash

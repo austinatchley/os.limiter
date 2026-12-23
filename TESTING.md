@@ -22,7 +22,7 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 ### A0. Commands
 
 ```bash
-python -m pytest -q                              # drives the built binaries (engine and plugin); -n 6 with pytest-xdist
+python -m pytest -q                              # drives the built binaries (engine and plugin); faster: -n auto --dist worksteal
 python -m pytest -q --skip-unbuilt               # the same without failing for programs you have not built
 cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz; -ltc lists
 ctest --test-dir cpp/build                       # osl_tests + osl_bench and osl_analyze vs stored results, no Python
