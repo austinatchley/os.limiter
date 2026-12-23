@@ -38,6 +38,8 @@ private:
         ui::Meter mIn{"In", ui::Meter::Level, -36, 6, ui::col::level},
             mGr{"GR", ui::Meter::Reduction, 0, 12, ui::col::gr}, mTp{"TP", ui::Meter::Reduction, 0, 6, ui::col::tp},
             mOut{"Out", ui::Meter::Level, -36, 6, ui::col::accent};
+        juce::ComboBox dither;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> ditherAtt;
         juce::ComboBox devSm, devRel, devWin, devDet, devTp;
         std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> devAtt;
         juce::Rectangle<int> secGain, secLoud, secChar, secLink, secMeter, footer;

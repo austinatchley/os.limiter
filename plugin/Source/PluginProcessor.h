@@ -5,6 +5,7 @@
 #include <limits>
 #include <memory>
 
+#include "osl/Dither.h"
 #include "osl/Limiter.h"
 #include "osl/Meters.h"
 #include "OutputStage.h"
@@ -96,6 +97,7 @@ private:
     double sampleRate_ = 48000;
     int maxBlock_ = 512;
     OutputStage outputStage_;
+    osl::Dither dither_;
     osl::LoudnessMeter loudness_;
     osl::TruePeakMeter truePeak_;
 

@@ -47,6 +47,10 @@ def test_process_rejects_bad_preset(preset, message, tmp_path):
     assert message in error_from("osl_process", SOURCE, tmp_path / "out.wav", "--preset", path)
 
 
+def test_process_rejects_dither_for_float(tmp_path):
+    assert "--dither needs" in error_from("osl_process", SOURCE, tmp_path / "out.wav", "--bits", 32, "--dither")
+
+
 def test_bench_rejects_unknown_grid_slot(tmp_path):
     grid = tmp_path / "grid.json"
     grid.write_text(json.dumps({"smother": ["none"], "release": ["dual"]}))

@@ -278,6 +278,42 @@ TEST_CASE("a big Input jump with Gain Match on makes no level bump") {
     CHECK(after <= before * 1.06f);
 }
 
+TEST_CASE("Dither rounds the output to its bit depth, and only when it is on") {
+    OsLimiterProcessor processor;
+    set(processor, "input_gain", 8.f);
+    set(processor, "output_gain", -3.f);
+    const auto undithered = renderLoud(processor, 2);
+    for (const auto& [choice, bits] : {std::pair(1.f, 24), std::pair(2.f, 16)}) {
+        CAPTURE(bits);
+        set(processor, "dither", choice);
+        const auto dithered = renderLoud(processor, 2);
+        const double steps = std::pow(2.0, bits - 1);
+        const double difference = worstDifference(undithered, 0, dithered);
+        CHECK(difference > 0);
+        CHECK(difference <= 1.5 / steps);
+        bool exact = true;
+        for (int i = 0; i < kSecond; ++i) {
+            const double inSteps = dithered.getSample(0, i) * steps;
+            exact = exact && inSteps == std::round(inSteps);
+        }
+        CHECK(exact);
+    }
+    set(processor, "dither", 0.f);
+    CHECK(worstDifference(undithered, 0, renderLoud(processor, 2)) == 0.0);
+}
+
+TEST_CASE("Dither is saved with the session, and A/B and presets leave it alone") {
+    OsLimiterProcessor saved;
+    saved.ab.select(1);  // A is stored with Dither off
+    set(saved, "dither", 1.f);
+    saved.ab.select(0);
+    saved.presets.load(2);
+    CHECK(value(saved, "dither") == 1.f);
+    OsLimiterProcessor loaded;
+    loadState(loaded, saveState(saved));
+    CHECK(value(loaded, "dither") == 1.f);
+}
+
 int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI juceInitialiser;
     return doctest::Context(argc, argv).run();

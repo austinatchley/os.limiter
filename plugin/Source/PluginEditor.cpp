@@ -26,6 +26,12 @@ OsLimiterEditor::Body::Body(OsLimiterProcessor& p) : proc(p) {
         "without the added loudness. Adds to Output. Switch it off for the final master.");
     matchAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(st, "gain_match", match);
     addAndMakeVisible(match);
+    dither.addItemList({"Dither off", "Dither 24-bit", "Dither 16-bit"}, 1);
+    dither.setTooltip(
+        "For the final export: set it to the bit depth of the file. Turn off your DAW's own dither, and leave nothing "
+        "after this plugin that changes the level. Off for 32-bit float.");
+    ditherAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(st, "dither", dither);
+    addAndMakeVisible(dither);
 
     link = std::make_unique<KeySelector>(
         *st.getParameter("link"), juce::StringArray{"AUTO", "DUAL", "FULL"},
@@ -85,6 +91,7 @@ void OsLimiterEditor::Body::resized() {
     const int top = 60, bot = 440;
     presetBar.setBounds(330, 16, 330, 26);
     abBar.setBounds(kW - 18 - 150, 16, 150, 26);
+    dither.setBounds(676, 18, 120, 22);
     secGain = {18, top, 200, bot - top};
     secLoud = {234, top, 396, bot - top};
     secChar = {646, top, 160, 290};
