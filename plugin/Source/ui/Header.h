@@ -10,10 +10,7 @@ public:
     ArrowButton(bool right) : Button(right ? "next" : "prev"), r(right) {}
     void paintButton(juce::Graphics& g, bool over, bool down) override {
         auto b = getLocalBounds().toFloat().reduced(1);
-        g.setColour(col::well);
-        g.fillRoundedRectangle(b, 3.f);
-        g.setColour(over ? col::dim : col::wellEdge);
-        g.drawRoundedRectangle(b, 3.f, 1.f);
+        paintKey(g, getLocalBounds().toFloat(), false, over, down, false);
         auto c = b.getCentre();
         float s = 3.5f;
         juce::Path p;
@@ -80,7 +77,7 @@ public:
     }
     void paint(juce::Graphics& g) override {
         auto r = nameArea.toFloat();
-        drawWell(g, r, 4.f);
+        drawDisplay(g, r.reduced(3, 3));
         if (editor.isVisible())
             return;
         auto t = r.reduced(10, 0);

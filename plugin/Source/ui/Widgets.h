@@ -54,12 +54,8 @@ public:
     void paint(juce::Graphics& g) override {
         using namespace juce;
         auto r = getLocalBounds().toFloat();
-        drawWell(g, r, 7.f);
         auto glass = r.reduced(3.f);
-        ColourGradient bg(Colour(0xff0b1312), glass.getX(), glass.getY(), Colour(0xff060908), glass.getX(),
-                          glass.getBottom(), false);
-        g.setGradientFill(bg);
-        g.fillRoundedRectangle(glass, 5.f);
+        drawDisplay(g, glass);
         // faint pixel grid of a backlit display
         g.setColour(col::accent.withAlpha(0.025f));
         for (float y = glass.getY() + 2; y < glass.getBottom(); y += 3)
@@ -78,7 +74,7 @@ public:
         g.drawText(names[mode], lab, Justification::left);
         for (int i = 0; i < 3; ++i) {  // page dots
             g.setColour(i == mode ? col::accent : col::accentDim);
-            g.fillEllipse(lab.getRight() - 30 + i * 9.f, lab.getCentreY() - 2, 4, 4);
+            g.fillEllipse(lab.getRight() - 38 + i * 9.f, lab.getCentreY() - 2, 4, 4);
         }
         auto big = in.withTrimmedRight(4);
         glow(g, fmtLufs(main), big.withTrimmedBottom(10), mono(46.f, true), Justification::centredLeft);
@@ -172,7 +168,7 @@ public:
     void paint(juce::Graphics& g) override {
         using namespace juce;
         auto r = getLocalBounds().toFloat();
-        drawWell(g, r, 7.f);
+        drawDisplay(g, r.reduced(3));
         auto inner = r.reduced(3.f);
         auto plot = inner.withTrimmedRight(28.f).withTrimmedLeft(6.f).withTrimmedBottom(14.f).withTrimmedTop(6.f);
         float W = plot.getWidth(), H = plot.getHeight(), x0 = plot.getX(), y0 = plot.getY();
@@ -314,7 +310,7 @@ public:
         g.drawText(kind == Reduction ? String(pk, 1) : fmtDb(pk, 1), num.withTrimmedLeft(6), Justification::centred);
         r.removeFromTop(3);
         auto well = r.removeFromRight(14.f).translated(-2.f, 0);
-        drawWell(g, well, 3.f);
+        drawDisplay(g, well);
         auto bar = well.reduced(3.f);
         int nseg = jmax(8, (int)(bar.getHeight() / 4.f));
         float sh = bar.getHeight() / nseg;
@@ -383,7 +379,7 @@ public:
     void paint(juce::Graphics& g) override {
         using namespace juce;
         auto r = getLocalBounds().toFloat();
-        drawWell(g, r, 5.f);
+        drawDisplay(g, r.reduced(3));
         auto p = r.reduced(6.f, 5.f);
         if (gr.empty())
             return;
@@ -449,6 +445,7 @@ public:
     void attach(juce::AudioProcessorValueTreeState& st, const juce::String& id, double resetTo, juce::String tip) {
         att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(st, id, slider);
         slider.setDoubleClickReturnValue(true, resetTo);
+        slider.setTitle(st.getParameter(id)->getName(64));  // for screen readers
         slider.setTooltip(tip + "\n\nDrag (shift for fine), double-click to reset, click the value to type.");
     }
     void resized() override { slider.setBounds(getLocalBounds().withTrimmedTop(title.isNotEmpty() ? 18 : 0)); }
@@ -456,8 +453,7 @@ public:
         if (title.isNotEmpty())
             legend(g, title, getLocalBounds().removeFromTop(14).toFloat(), col::text, juce::Justification::centred,
                    11.f);
-        auto tb = slider.getBounds().removeFromBottom(20).withSizeKeepingCentre(84, 19).toFloat();
-        drawWell(g, tb, 3.f);
+        drawDisplay(g, slider.getBounds().removeFromBottom(20).withSizeKeepingCentre(80, 18).toFloat());
         if (left.isNotEmpty()) {
             auto r = slider.getBounds().toFloat();
             auto row = juce::Rectangle<float>(r.getX(), r.getBottom() - 36, r.getWidth(), 12);

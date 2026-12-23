@@ -77,6 +77,10 @@ int main(int argc, char** argv) {
     OsLimiterEditor editor(processor);
     editor.setSize(OsLimiterEditor::kW, OsLimiterEditor::kH);
     play(processor, editor, audio, reader->sampleRate);
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    for (int i = 0; i < 20; ++i)
+        editor.createComponentSnapshot(editor.getLocalBounds(), true, options.scale);
+    std::printf("%.1f ms to draw everything\n", (juce::Time::getMillisecondCounterHiRes() - start) / 20);
     writePng(editor.createComponentSnapshot(editor.getLocalBounds(), true, options.scale), options.output);
     return 0;
 }

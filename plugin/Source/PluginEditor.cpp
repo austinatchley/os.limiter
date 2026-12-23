@@ -133,42 +133,20 @@ void OsLimiterEditor::Body::resized() {
     }
 }
 
-static void section(juce::Graphics& g, juce::Rectangle<int> ri, const juce::String& name) {
-    auto r = ri.toFloat();
-    g.setColour(juce::Colours::black.withAlpha(0.35f));
-    g.fillRoundedRectangle(r.translated(0, 2), 8.f);
-    juce::ColourGradient face(juce::Colour(0xff202328), r.getX(), r.getY(), juce::Colour(0xff191b1f), r.getX(),
-                              r.getBottom(), false);
-    g.setGradientFill(face);
-    g.fillRoundedRectangle(r, 8.f);
-    g.setColour(juce::Colours::white.withAlpha(0.05f));
-    g.drawRoundedRectangle(r.reduced(0.5f), 8.f, 1.f);
-    g.setColour(juce::Colours::white.withAlpha(0.08f));
-    g.drawHorizontalLine((int)r.getY() + 1, r.getX() + 8, r.getRight() - 8);
-    legend(g, name, r.reduced(12, 8).removeFromTop(12), col::dim, juce::Justification::left, 10.f);
-}
-
 void OsLimiterEditor::Body::paint(juce::Graphics& g) {
-    paintFaceplate(g);
-    paintHeader(g);
-    section(g, secGain, "Gain");
-    section(g, secLoud, "Loudness  /  Gain reduction");
-    section(g, secChar, "Character");
-    section(g, secLink, "Stereo link");
-    section(g, secMeter, "Meters");
-    paintFooter(g);
+    plate.draw(g, getLocalBounds(), [this](juce::Graphics& surface) { paintSurfaces(surface); });
     paintChips(g);
 }
 
-// Brushed-metal-ish vertical gradient with a faint horizontal grain.
-void OsLimiterEditor::Body::paintFaceplate(juce::Graphics& g) {
-    g.setGradientFill(juce::ColourGradient(col::plateHi, 0, 0, col::plateLo, 0, (float)getHeight(), false));
-    g.fillAll();
-    juce::Random random(7);
-    for (int y = 0; y < kH; y += 2) {
-        g.setColour(juce::Colours::white.withAlpha(0.006f + 0.008f * random.nextFloat()));
-        g.drawHorizontalLine(y, 0, (float)kW);
-    }
+// The milling and the engraving. They never change, so the plate keeps them.
+void OsLimiterEditor::Body::paintSurfaces(juce::Graphics& g) {
+    paintHeader(g);
+    drawSection(g, secGain, "Gain");
+    drawSection(g, secLoud, "Loudness  /  Gain reduction");
+    drawSection(g, secChar, "Character");
+    drawSection(g, secLink, "Stereo link");
+    drawSection(g, secMeter, "Meters");
+    paintFooter(g);
 }
 
 // The mark: a smoothstep - the shape of a C2 gain transition.
@@ -188,38 +166,18 @@ static juce::Path smoothstepMark(juce::Rectangle<float> area) {
 
 // Mark, name and version.
 void OsLimiterEditor::Body::paintHeader(juce::Graphics& g) {
-    using namespace juce;
-    auto header = Rectangle<float>(18, 12, kW - 36.f, 34);
-    const auto mark = header.removeFromLeft(34).reduced(2);
-    g.setColour(col::well);
-    g.fillRoundedRectangle(mark, 6.f);
-    g.setColour(col::accentDim);
-    g.drawRoundedRectangle(mark, 6.f, 1.f);
+    drawDisplay(g, markArea());
     g.setColour(col::accent);
-    g.strokePath(smoothstepMark(mark.reduced(7)), PathStrokeType(2.f, PathStrokeType::curved, PathStrokeType::rounded));
-    header.removeFromLeft(12);
-
-    g.setFont(sans(22.f, true).withExtraKerningFactor(0.04f));
-    const float osWidth = GlyphArrangement::getStringWidth(g.getCurrentFont(), "os.");
-    g.setColour(col::accent);
-    g.drawText("os.", header.removeFromLeft(osWidth + 1), Justification::centredLeft);
-    g.setColour(col::text);
-    g.setFont(sans(22.f).withExtraKerningFactor(0.04f));
-    g.drawText("limiter", header.removeFromLeft(80), Justification::centredLeft);
-    g.setColour(col::dim);
-    g.setFont(sans(10.5f));
-    g.drawText("by os.10  /  v" JucePlugin_VersionString, header.removeFromLeft(120).translated(2, 3),
-               Justification::centredLeft);
+    g.strokePath(smoothstepMark(markArea().reduced(7)),
+                 juce::PathStrokeType(2.f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    drawName(g, "limiter", JucePlugin_VersionString);
 }
 
 // The ribbon with the developer switches' labels.
 void OsLimiterEditor::Body::paintFooter(juce::Graphics& g) {
     using namespace juce;
     const auto ribbon = footer.toFloat();
-    g.setColour(Colours::black.withAlpha(0.25f));
-    g.fillRoundedRectangle(ribbon, 8.f);
-    g.setColour(Colours::white.withAlpha(0.04f));
-    g.drawRoundedRectangle(ribbon.reduced(0.5f), 8.f, 1.f);
+    drawPanel(g, ribbon);
 
     const auto title = ribbon.withTrimmedLeft(16).withWidth(90);
     legend(g, "Engine", title.withTrimmedBottom(14), col::dim, Justification::centredLeft, 10.f);
@@ -245,11 +203,8 @@ void OsLimiterEditor::Body::paintChips(juce::Graphics& g) {
     for (int i = chips.size(); --i >= 0;) {
         const float width = GlyphArrangement::getStringWidth(g.getCurrentFont(), chips[i]) + 16;
         const auto chip = area.removeFromRight(width).withSizeKeepingCentre(width, 18).translated(0, 6);
-        area.removeFromRight(5);
-        g.setColour(col::well);
-        g.fillRoundedRectangle(chip, 9.f);
-        g.setColour(col::wellEdge);
-        g.drawRoundedRectangle(chip, 9.f, 1.f);
+        area.removeFromRight(8);
+        drawDisplay(g, chip);
         g.setColour(i == 0 ? col::accent.withAlpha(0.8f) : col::dim);
         g.drawText(chips[i], chip, Justification::centred);
     }
