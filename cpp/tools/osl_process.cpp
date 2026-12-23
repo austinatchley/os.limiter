@@ -1,11 +1,12 @@
 // osl_process: the command-line processor. Process a file with a preset and overrides.
 //   osl_process in.wav out.wav [--preset presets/recommended.json] [--gain 2] [--ceiling -0.6]
 //              [--character 0..100] [--set slot.param=value ...] [--null removed.wav] [--gr gr.wav]
-//              [--bits 16|24|32]
+//              [--bits 16|24|32] [--dither]
 // --null writes output - gained input (the limiter's delta); --gr writes the GR trace: L, R, TP
-// (dB, negative). Output is latency-compensated and aligned with the input. Reads WAV, AIFF or FLAC.
+// (dB, negative). --dither adds TPDF dither to a 16- or 24-bit output: for the final master only. Output is latency-compensated and aligned with the input. Reads WAV, AIFF or FLAC.
 #include <optional>
 
+#include "osl/Dither.h"
 #include "osl/offline/CommandLine.h"
 #include "osl/offline/Presets.h"
 #include "osl/offline/Render.h"
@@ -19,6 +20,7 @@ struct Options {
     std::optional<double> gainDb, ceilingDb, character;
     std::vector<std::string> settings;
     int bits = 24;
+    bool dither = false;
 };
 
 Options parseOptions(int argc, char** argv) {
@@ -44,11 +46,15 @@ Options parseOptions(int argc, char** argv) {
             options.reductionPath = args.value();
         else if (option == "--bits")
             options.bits = args.integer();
+        else if (option == "--dither")
+            options.dither = true;
         else
             args.unknown();
     }
     if (options.bits != 16 && options.bits != 24 && options.bits != 32)
         throw std::runtime_error("--bits must be 16, 24 or 32");
+    if (options.dither && options.bits == 32)
+        throw std::runtime_error("--dither needs --bits 16 or 24: a 32-bit float file is not rounded");
     return options;
 }
 
@@ -98,6 +104,18 @@ void writeReduction(const std::string& path, const Traces& traces, double fs) {
     writeWav(path, toAudioFile({&stage1.left, &stage1.right, &tpStage}, fs));
 }
 
+Stereo dithered(const Stereo& audio, int bits) {
+    std::vector<float> left = toFloat(audio.left), right = toFloat(audio.right);
+    Dither dither;
+    dither.reset();
+    dither.setBits(bits);
+    dither.process(left.data(), right.data(), static_cast<int>(left.size()));
+    Stereo output(audio.frames());
+    std::copy(left.begin(), left.end(), output.left.begin());
+    std::copy(right.begin(), right.end(), output.right.begin());
+    return output;
+}
+
 int processFile(const Options& options) {
     const Config config = buildConfig(options);
     double sampleRate = 0;
@@ -105,7 +123,8 @@ int processFile(const Options& options) {
     const Render result = render(config, input, sampleRate);
     printReport(config, result, sampleRate);
 
-    writeStereo(options.outputPath, result.output, sampleRate, options.bits);
+    const Stereo output = options.dither ? dithered(result.output, options.bits) : result.output;
+    writeStereo(options.outputPath, output, sampleRate, options.bits);
     if (!options.nullPath.empty())
         writeDifference(options.nullPath, result, sampleRate);
     if (!options.reductionPath.empty())
@@ -119,7 +138,7 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::fprintf(stderr,
                      "usage: osl_process in.wav out.wav [--preset p.json] [--gain dB] [--ceiling dB] "
-                     "[--character 0..100] [--set k=v ...] [--null f.wav] [--gr f.wav] [--bits 16|24|32]\n");
+                     "[--character 0..100] [--set k=v ...] [--null f.wav] [--gr f.wav] [--bits 16|24|32] [--dither]\n");
         return 1;
     }
     return runTool([&] { return processFile(parseOptions(argc, argv)); });

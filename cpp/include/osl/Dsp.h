@@ -5,6 +5,18 @@
 #include <cstdint>
 #include <vector>
 
+// RealtimeSanitizer (#12): with clang >= 20 and -fsanitize=realtime, every function marked
+// OSL_NONBLOCKING aborts the program if it allocates, locks or makes a blocking system call,
+// directly or in anything it calls. Elsewhere the mark is empty.
+#if defined(__clang__) && defined(__has_cpp_attribute)
+#if __has_cpp_attribute(clang::nonblocking)
+#define OSL_NONBLOCKING [[clang::nonblocking]]
+#endif
+#endif
+#ifndef OSL_NONBLOCKING
+#define OSL_NONBLOCKING
+#endif
+
 namespace osl {
 
 constexpr double kPi = 3.14159265358979323846;

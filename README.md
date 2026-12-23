@@ -73,6 +73,7 @@ cpp/build/osl_process mix.wav out.wav --preset presets/recommended.json --gain 2
 
 ```bash
 cpp/build/osl_process mix.wav out.wav --preset presets/recommended.json --set character=0.8 --set release.type=dual
+cpp/build/osl_process mix.wav master.wav --gain 2 --bits 24 --dither    # final master
 ```
 
 It reads WAV, AIFF or FLAC.
@@ -145,6 +146,7 @@ WSL is Linux, so anything built inside it is a Linux binary: your DAW, Pro-L 2 a
 | Ceiling | −3…0 dBTP (default −0.6). The stage-1 threshold sits 1 dB above it, so the TP stage takes the last dB, and drops to 0.3 dB below it when content under 150 Hz dominates, which keeps sustained sub clean |
 | Output | −24…0 dB after the limiter, 20 ms glide. Level only: the limiting does not change, and it cannot raise peaks over the ceiling |
 | Gain Match | Turns the output down by the Input boost (Input +8 → −8 dB, on top of Output), to hear the limiting without the added loudness. It does nothing when Input is at or below 0. Switch it off for the final master |
+| Dither | Off, 24-bit or 16-bit. For the final export: set it to the bit depth of the file, and turn off your DAW's own dither. It is the last step, so leave nothing after the plugin that changes the level. Leave it off for 32-bit float |
 | Character | 0–100 %. Left: loud. The stage-1 threshold rises by up to 1.2 dB, so the true-peak stage shaves short peaks and the mix stays up. Right: clean lows. The hold grows to the wavelength-tracked value (5–20 ms) with a quick release. Release 20→35→45 ms, smoother τ 0.25→0.42→1.2 ms (at 0, 50 and 100 %) |
 | Stereo Link | Auto (correlation, 50–100 %), Dual Mono, Full |
 | dev: smoother / release / window | Non-automatable A/B switches. Each change builds a new engine off the audio thread and swaps it in atomically |
@@ -153,8 +155,8 @@ Latency is 35 samples (0.73 ms) at 48 kHz, 41 (0.93 ms) at 44.1 kHz and 59 (0.61
 
 ## Presets and A/B
 
-- **Presets**: eight factory presets: Default, Transparent, Punchy, Sub-Safe, Streaming -1 dBTP, Wide Image, Locked Image and Vintage Smooth. They are also exposed to hosts as programs. Presets never touch Input, Output or Gain Match, so browsing them never jumps the level. Use **SAVE** to name a user preset inline. User presets are `.oslpreset` XML files in the user app-data folder (`~/Library/Application Support/os.10/os.limiter/Presets` on macOS); the menu can reveal it. A `*` marks edited settings.
-- **A/B**: two complete snapshots, Input, Output and Gain Match included. Click the other letter to switch; `A → B` copies the active side over. Both slots and the preset name are saved with the session. Older sessions load unchanged.
+- **Presets**: eight factory presets: Default, Transparent, Punchy, Sub-Safe, Streaming -1 dBTP, Wide Image, Locked Image and Vintage Smooth. They are also exposed to hosts as programs. Presets never touch Input, Output, Gain Match or Dither, so browsing them never jumps the level. Use **SAVE** to name a user preset inline. User presets are `.oslpreset` XML files in the user app-data folder (`~/Library/Application Support/os.10/os.limiter/Presets` on macOS); the menu can reveal it. A `*` marks edited settings.
+- **A/B**: two complete snapshots, Input, Output and Gain Match included; Dither is shared by both. Click the other letter to switch; `A → B` copies the active side over. Both slots and the preset name are saved with the session. Older sessions load unchanged.
 - `osl_plugin_selftest` checks presets, A/B, state round-trips and the Output stage on the real processor.
 
 ## Shootout against other limiters (Pro-L 2, ...)

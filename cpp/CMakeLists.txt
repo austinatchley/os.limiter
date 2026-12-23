@@ -51,7 +51,7 @@ if(NOT MSVC)
   target_compile_options(osl_render PRIVATE -O2)
 endif()
 
-add_executable(osl_tests tests/main.cpp tests/test_ceiling.cpp tests/test_config.cpp tests/test_latency.cpp
+add_executable(osl_tests tests/main.cpp tests/test_ceiling.cpp tests/test_config.cpp tests/test_dither.cpp tests/test_latency.cpp
                tests/test_offline.cpp tests/test_realtime.cpp)
 target_link_libraries(osl_tests osl_core)
 target_include_directories(osl_tests SYSTEM PRIVATE third_party)

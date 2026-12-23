@@ -5,7 +5,8 @@
 namespace ids {
 static const juce::String gain = "input_gain", ceiling = "ceiling", character = "character", link = "link",
                           smoother = "dev_smoother", release = "dev_release", window = "dev_window",
-                          detector = "dev_detector", tp = "dev_tp", output = "output_gain", match = "gain_match";
+                          detector = "dev_detector", tp = "dev_tp", output = "output_gain", match = "gain_match",
+                          dither = "dither";
 // Changing one of these rebuilds the engine.
 static const juce::String* const engine[] = {&smoother, &release, &window, &detector, &tp};
 }  // namespace ids
@@ -58,6 +59,13 @@ struct LinkRange {
 };
 constexpr LinkRange kLinkRanges[] = {{"Auto", 0.5, 1.0}, {"Dual Mono", 0.0, 0.0}, {"Full", 1.0, 1.0}};
 
+// Bit depth for each Dither choice.
+struct DitherChoice {
+    const char* label;
+    int bits;
+};
+constexpr DitherChoice kDithers[] = {{"Off", osl::Dither::kOff}, {"24-bit", 24}, {"16-bit", 16}};
+
 }  // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout OsLimiterProcessor::createLayout() {
@@ -93,6 +101,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout OsLimiterProcessor::createLa
     // Added after 0.2.0: kept last so the index of every older parameter stays the same for hosts that use it.
     addFloat({ids::output, 2}, "Output", {-24.f, 0.f, 0.01f}, 0.f, "dB", [](float v) { return String(v, 1) + " dB"; });
     layout.add(std::make_unique<AudioParameterBool>(ParameterID{ids::match, 2}, "Gain Match", false));
+    StringArray dithers;
+    for (const auto& choice : kDithers)
+        dithers.add(choice.label);
+    layout.add(std::make_unique<AudioParameterChoice>(ParameterID{ids::dither, 3}, "Dither", dithers, 0,
+                                                      AudioParameterChoiceAttributes().withAutomatable(false)));
     return layout;
 }
 
@@ -149,6 +162,7 @@ void OsLimiterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     live_ = {};
     setLatencySamples(active_->latency());
     outputStage_.prepare(sampleRate_);
+    dither_.reset();
     loudness_.prepare(sampleRate_);
     truePeak_.prepare(sampleRate_);
 }
@@ -188,6 +202,8 @@ void OsLimiterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
         active_->process(left + start, right + start, std::min(maxBlock_, frames - start));
     meterLimiter(left, right, frames);
     applyOutputStage(left, right, frames);
+    dither_.setBits(kDithers[static_cast<int>(parameter(ids::dither))].bits);
+    dither_.process(left, right, frames);  // last: any change after it would undo it
 }
 
 // Picks up a rebuilt engine only when the retired slot is free: the audio thread never frees.

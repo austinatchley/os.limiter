@@ -1,5 +1,5 @@
 // Factory + user presets and A/B compare. Message thread only (hosts call program changes there).
-// Presets deliberately leave Input, Output and Gain Match alone: a preset changes how the limiter
+// Presets deliberately leave Input, Output, Gain Match and Dither alone: a preset changes how the limiter
 // behaves, not how hard it is driven or how loud it plays, so browsing presets never jumps the level.
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -15,7 +15,7 @@ public:
         juce::File file;
     };
 
-    // ids a preset stores (everything except Input, Output, Gain Match and the dev detector/TP switches)
+    // ids a preset stores (everything except Input, Output, Gain Match, Dither and the dev detector/TP switches)
     static const juce::StringArray& presetIds() {
         static const juce::StringArray ids{"ceiling", "character", "link", "dev_smoother", "dev_release", "dev_window"};
         return ids;
@@ -212,6 +212,8 @@ private:
         // set each parameter through the host-notifying path so automation/UI follow
         for (auto* p : st.processor.getParameters())
             if (auto* rp = dynamic_cast<juce::RangedAudioParameter*>(p)) {
+                if (rp->paramID == "dither")
+                    continue;  // an export setting: the same for A and B
                 auto child = v.getChildWithProperty("id", rp->paramID);
                 // a slot saved before a parameter existed recalls that parameter's default
                 const float def = rp->convertFrom0to1(rp->getDefaultValue());
