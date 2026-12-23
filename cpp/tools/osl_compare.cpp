@@ -4,85 +4,141 @@
 // rt_factor (timing) ignored; leaderboard markdown identical once its rt column is dropped.
 //   osl_compare expected_dir got_dir mode [--rel 1e-9]      (mode: ofat, preset, grid, ...)
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <fstream>
-#include <sstream>
-#include <string>
-#include <vector>
+
+#include "osl/offline/CommandLine.h"
+#include "osl/offline/Text.h"
+
+namespace {
 
 using Row = std::vector<std::string>;
 
-static std::vector<Row> readCsv(const std::string& path) {
-    std::ifstream f(path);
-    if (!f) { std::fprintf(stderr, "cannot open %s\n", path.c_str()); std::exit(2); }
-    std::vector<Row> rows; std::string line;
-    while (std::getline(f, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        Row r; std::string cell; std::stringstream ss(line);
-        while (std::getline(ss, cell, ',')) r.push_back(cell);
-        if (!line.empty() && line.back() == ',') r.push_back("");
-        rows.push_back(r);
+std::vector<std::string> readLines(const std::string& path) {
+    std::ifstream file(path);
+    if (!file)
+        throw std::runtime_error("cannot open " + path);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(file, line);) {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+std::vector<Row> readCsv(const std::string& path) {
+    std::vector<Row> rows;
+    for (const std::string& line : readLines(path)) {
+        rows.push_back(osl::splitList(line));
+        if (!line.empty() && line.back() == ',')
+            rows.back().push_back("");
     }
     return rows;
 }
 
-static bool number(const std::string& s, double& v) {
-    if (s.empty()) return false;
-    char* end = nullptr; v = std::strtod(s.c_str(), &end);
-    return end && *end == '\0';
+// The leaderboard's lines without the last table column (rt: timing) and without blank lines at the end.
+std::vector<std::string> readLeaderboard(const std::string& path) {
+    std::vector<std::string> lines = readLines(path);
+    for (std::string& line : lines)
+        if (osl::startsWith(line, "|")) {
+            const size_t end = line.rfind('|');
+            line = line.substr(0, line.rfind('|', end - 1)) + "|";
+        }
+    while (!lines.empty() && lines.back().empty())
+        lines.pop_back();
+    return lines;
 }
 
-static std::vector<std::string> mdWithoutRt(const std::string& path) {
-    std::ifstream f(path);
-    if (!f) { std::fprintf(stderr, "cannot open %s\n", path.c_str()); std::exit(2); }
-    std::vector<std::string> out; std::string ln;
-    while (std::getline(f, ln)) {
-        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
-        if (!ln.empty() && ln[0] == '|') {                         // drop the last cell (rt)
-            const size_t end = ln.rfind('|'), cut = ln.rfind('|', end - 1);
-            ln = ln.substr(0, cut) + "|";
-        }
-        out.push_back(ln);
-    }
-    while (!out.empty() && out.back().empty()) out.pop_back();
-    return out;
+bool isNumber(const std::string& text, double& value) {
+    char* end = nullptr;
+    value = std::strtod(text.c_str(), &end);
+    return !text.empty() && *end == '\0';
 }
+
+class Comparison {
+public:
+    explicit Comparison(double tolerance) : tolerance_(tolerance) {}
+
+    void compareTables(const std::vector<Row>& expected, const std::vector<Row>& got) {
+        if (expected.empty() || got.empty() || expected[0] != got[0])
+            return fail("columns differ");
+        if (expected.size() != got.size())
+            return fail("row count " + std::to_string(got.size()) + " vs " + std::to_string(expected.size()));
+        const Row& columns = expected[0];
+        for (size_t row = 1; row < expected.size(); ++row) {
+            const std::string where = "row " + std::to_string(row);
+            if (expected[row].size() != columns.size() || got[row].size() != columns.size()) {
+                fail(where + ": cell count");
+                continue;
+            }
+            for (size_t c = 0; c < columns.size(); ++c)
+                if (columns[c] != "rt_factor")
+                    compareCells(columns[c], where, expected[row][c], got[row][c]);
+        }
+    }
+
+    void fail(const std::string& message) {
+        std::fprintf(stderr, "FAIL %s\n", message.c_str());
+        ++failures_;
+    }
+    int failures() const { return failures_; }
+    std::string worstError() const {
+        return osl::formatted("%.3g", worst_) + (worstColumn_.empty() ? "" : " in " + worstColumn_);
+    }
+
+private:
+    void compareCells(const std::string& column, const std::string& where, const std::string& expected,
+                      const std::string& got) {
+        double expectedValue = 0, gotValue = 0;
+        bool same = expected == got;
+        if (isNumber(expected, expectedValue) && isNumber(got, gotValue)) {
+            const double error = std::abs(expectedValue - gotValue) / std::max(1.0, std::abs(expectedValue));
+            same = error <= tolerance_;
+            if (error > worst_) {
+                worst_ = error;
+                worstColumn_ = column;
+            }
+        }
+        if (!same)
+            fail(column + " " + where + ": '" + expected + "' vs '" + got + "'");
+    }
+
+    double tolerance_;
+    int failures_ = 0;
+    double worst_ = 0;
+    std::string worstColumn_;
+};
+
+int compareResults(const std::string& expectedDir, const std::string& gotDir, const std::string& mode,
+                   double tolerance) {
+    const std::string table = "/results_" + mode + ".csv", leaderboard = "/leaderboard_" + mode + ".md";
+    const std::vector<Row> expected = readCsv(expectedDir + table);
+    Comparison comparison(tolerance);
+    comparison.compareTables(expected, readCsv(gotDir + table));
+    if (readLeaderboard(expectedDir + leaderboard) != readLeaderboard(gotDir + leaderboard))
+        comparison.fail("leaderboard_" + mode + ".md differs (rt column ignored)");
+    std::printf("%s: %zu rows, worst relative error %s, %s\n", mode.c_str(), expected.empty() ? 0 : expected.size() - 1,
+                comparison.worstError().c_str(), comparison.failures() ? "FAILED" : "ok");
+    return comparison.failures() ? 1 : 0;
+}
+
+int run(int argc, char** argv) {
+    double tolerance = 1e-9;
+    osl::Arguments args(argc, argv, 4);
+    while (!args.done()) {
+        if (args.next() != "--rel")
+            args.unknown();
+        tolerance = args.number();
+    }
+    return compareResults(argv[1], argv[2], argv[3], tolerance);
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 4) { std::fprintf(stderr, "usage: osl_compare expected_dir got_dir mode [--rel 1e-9]\n"); return 2; }
-    const std::string exp = argv[1], got = argv[2], mode = argv[3];
-    double rel = 1e-9;
-    for (int i = 4; i + 1 < argc; ++i) if (std::string(argv[i]) == "--rel") rel = std::atof(argv[i + 1]);
-    int fails = 0;
-    auto fail = [&](const std::string& m) { std::fprintf(stderr, "FAIL %s\n", m.c_str()); ++fails; };
-
-    const auto E = readCsv(exp + "/results_" + mode + ".csv"), G = readCsv(got + "/results_" + mode + ".csv");
-    if (E.empty() || G.empty() || E[0] != G[0]) { fail("columns differ"); return 1; }
-    if (E.size() != G.size()) { fail("row count " + std::to_string(G.size()) + " vs " + std::to_string(E.size())); return 1; }
-    const Row& head = E[0];
-    const auto col = [&](const char* n) { return static_cast<size_t>(std::find(head.begin(), head.end(), n) - head.begin()); };
-    const size_t cCombo = col("combo"), cSig = col("signal"), cRt = col("rt_factor");
-    double worst = 0; std::string worstCol;
-    for (size_t r = 1; r < E.size(); ++r) {
-        if (E[r].size() != head.size() || G[r].size() != head.size()) { fail("row " + std::to_string(r) + ": cell count"); continue; }
-        if (E[r][cCombo] != G[r][cCombo] || E[r][cSig] != G[r][cSig]) { fail("row " + std::to_string(r) + ": order"); continue; }
-        for (size_t c = 0; c < head.size(); ++c) {
-            if (c == cRt) continue;
-            const std::string &e = E[r][c], &g = G[r][c];
-            double ev, gv;
-            if (e.empty() || g.empty()) { if (e != g) fail(head[c] + " row " + std::to_string(r) + ": empty mismatch"); continue; }
-            if (number(e, ev) && number(g, gv)) {
-                const double err = std::abs(ev - gv) / std::max(1.0, std::abs(ev));
-                if (!(err <= rel)) fail(head[c] + " row " + std::to_string(r) + ": " + e + " vs " + g);
-                if (err > worst) { worst = err; worstCol = head[c]; }
-            } else if (e != g) fail(head[c] + " row " + std::to_string(r) + ": '" + e + "' vs '" + g + "'");
-        }
+    if (argc < 4) {
+        std::fprintf(stderr, "usage: osl_compare expected_dir got_dir mode [--rel 1e-9]\n");
+        return 2;
     }
-    if (mdWithoutRt(exp + "/leaderboard_" + mode + ".md") != mdWithoutRt(got + "/leaderboard_" + mode + ".md"))
-        fail("leaderboard_" + mode + ".md differs (rt column ignored)");
-    std::printf("%s: %zu rows, worst relative error %.3g%s%s, %s\n", mode.c_str(), E.size() - 1, worst,
-                worstCol.empty() ? "" : " in ", worstCol.c_str(), fails ? "FAILED" : "ok");
-    return fails ? 1 : 0;
+    return osl::runTool([&] { return run(argc, argv); });
 }

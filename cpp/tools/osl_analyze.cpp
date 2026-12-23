@@ -1,4 +1,4 @@
-// osl_analyze: the analysis metrics (osl::analysis::measure). Prints "metric value" lines.
+// osl_analyze: the analysis metrics (osl::measure). Prints "metric value" lines.
 //   osl_analyze in_gained.wav out.wav --gr gr.wav --tpgr tpgr.wav [--latency N] [--cpu S]
 //              [--onsets i,j,...|none] [--probe name:f:ref ...]
 //   osl_analyze --check fixtures/analysis [--tol 1e-6]
@@ -7,100 +7,159 @@
 // --check measures every case in DIR/expected.json and compares with the values stored there (first
 // written by the retired Python analysis, which these metrics were ported from): the analysis metrics
 // checked on their own, without the limiter engine (#8). Exit 1 on any mismatch.
-#include <cmath>
-#include <cstdio>
-#include <cstring>
-#include <sstream>
+#include "osl/offline/CommandLine.h"
+#include "osl/offline/Corpus.h"
 
-#include "osl/Analysis.h"
-#include "osl/Json.h"
-#include "osl/Wav.h"
+using namespace osl;
 
-using namespace osl::analysis;
+namespace {
 
-static Stereo load(const char* p) { Stereo s; osl::deinterleave(osl::readAudio(p), s.l, s.r); return s; }
+// ---- stored cases (--check, --dump) ----
 
-static int check(const std::string& dir, double tol, bool dump = false) {
-    const osl::Json man = osl::Json::load(dir + "/expected.json");
-    const double fs = man["fs"].num, scale = man["gr_scale"].num;
-    int fails = 0, checked = 0;
-    for (auto& [name, c] : man["cases"].obj) {
-        const std::string caseDir = dir + "/" + name + "/";   // (a lambda can't capture a structured binding in C++17)
-        auto path = [&caseDir](const char* f) { return caseDir + f; };
-        Stereo x = load(path("x.flac").c_str()), y = load(path("y.flac").c_str());
-        Stereo g = load(path("gr.flac").c_str()), t = load(path("tpgr.flac").c_str());
-        Traces tr;
-        tr.grL = g.l; tr.grR = g.r; tr.tpGr = t.l;
-        for (auto* v : {&tr.grL, &tr.grR, &tr.tpGr}) for (double& s : *v) s *= scale;
-        const osl::Json& a = c["args"];
-        tr.latency = static_cast<int>(a["latency"].num);
-        tr.cpuSeconds = 1.0;
-        std::vector<int64_t> ons;
-        if (a.has("onsets")) for (auto& o : a["onsets"].arr) ons.push_back(static_cast<int64_t>(o.num));
-        std::vector<Probe> probes;
-        if (a.has("probes")) for (auto& [pn, pv] : a["probes"].obj) probes.push_back({pn, pv.arr[0].num, pv.arr[1].num});
-        auto m = measure(x, y, tr, fs, a.has("onsets") ? &ons : nullptr, probes);
-        if (dump) {
-            for (auto& [k, v] : m) std::printf("%s %s %.17g\n", name.c_str(), k.c_str(), v);
-            continue;
-        }
-        for (auto& [k, e] : c["expected"].obj) {
-            auto it = m.find(k);
-            ++checked;
-            if (it == m.end()) { std::printf("FAIL %s: %s missing\n", name.c_str(), k.c_str()); ++fails; continue; }
-            const double v = it->second;
-            const bool ok = e.type == osl::Json::Null ? std::isnan(v)
-                                                      : std::abs(v - e.num) <= tol * std::max(1.0, std::abs(e.num));
-            if (!ok) {
-                std::printf("FAIL %s: %s = %.12g, expected %s\n", name.c_str(), k.c_str(), v,
-                            e.type == osl::Json::Null ? "NaN" : e.str.c_str());
-                ++fails;
-            }
-        }
-    }
-    if (dump) return 0;
-    std::printf("%s: %d of %d metric values differ from the stored results (tol %g)\n",
-                fails ? "FAILED" : "ok", fails, checked, tol);
-    return fails ? 1 : 0;
+Metrics measureCase(const std::string& directory, const Json& arguments, double fs, double reductionScale) {
+    const Stereo input = readStereo(directory + "/x.flac");
+    const Stereo output = readStereo(directory + "/y.flac");
+    Stereo tpReduction = readStereo(directory + "/tpgr.flac");
+    tpReduction.scale(reductionScale);
+
+    Traces traces;
+    traces.reductionDb = readStereo(directory + "/gr.flac");
+    traces.reductionDb.scale(reductionScale);
+    traces.tpReductionDb = tpReduction.left;
+    traces.latency = static_cast<int>(arguments["latency"].num);
+    traces.cpuSeconds = 1.0;
+
+    std::optional<std::vector<int64_t>> onsets;
+    if (arguments.has("onsets"))
+        onsets = readOnsets(arguments["onsets"]);
+    std::vector<Probe> probes;
+    if (arguments.has("probes"))
+        probes = readProbes(arguments["probes"]);
+    return measure(input, output, traces, fs, onsets, probes);
 }
 
-int main(int argc, char** argv) {
-    if (argc >= 3 && !std::strcmp(argv[1], "--check")) {
-        try {
-            double tol = 1e-6;
-            if (argc >= 5 && !std::strcmp(argv[3], "--tol")) tol = std::stod(argv[4]);
-            return check(argv[2], tol);
-        } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
-    }
-    if (argc >= 3 && !std::strcmp(argv[1], "--dump")) {
-        try {
-            return check(argv[2], 0, true);
-        } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
-    }
-    if (argc < 3) { std::fprintf(stderr, "usage: osl_analyze in.wav out.wav --gr gr.wav --tpgr tpgr.wav [...]\n"); return 1; }
-    try {
-        Stereo x = load(argv[1]), y = load(argv[2]);
-        const double fs = osl::readAudio(argv[2]).fs;
-        Traces tr; std::vector<Probe> probes; std::vector<int64_t> ons; bool haveOns = false;
-        tr.tpGr.assign(y.size(), 0.0); tr.grL.assign(y.size(), 0.0); tr.grR.assign(y.size(), 0.0);
-        for (int i = 3; i < argc; ++i) {
-            std::string a = argv[i];
-            auto next = [&]() -> std::string { if (i + 1 >= argc) throw std::runtime_error("missing value for " + a); return argv[++i]; };
-            if (a == "--gr") { Stereo g = load(next().c_str()); tr.grL = g.l; tr.grR = g.r; }
-            else if (a == "--tpgr") { Stereo g = load(next().c_str()); tr.tpGr = g.l; }
-            else if (a == "--latency") tr.latency = std::stoi(next());
-            else if (a == "--cpu") tr.cpuSeconds = std::stod(next());
-            else if (a == "--onsets") {
-                haveOns = true; std::string v = next(); if (v == "none") continue;
-                std::stringstream ss(v); std::string tok;
-                while (std::getline(ss, tok, ',')) if (!tok.empty()) ons.push_back(std::stoll(tok));
-            } else if (a == "--probe") {
-                std::string v = next(); auto c1 = v.find(':'), c2 = v.rfind(':');
-                probes.push_back({v.substr(0, c1), std::stod(v.substr(c1 + 1, c2 - c1 - 1)), std::stod(v.substr(c2 + 1))});
-            } else throw std::runtime_error("unknown option " + a);
-        }
-        auto m = measure(x, y, tr, fs, haveOns ? &ons : nullptr, probes);
-        for (auto& [k, v] : m) std::printf("%s %.17g\n", k.c_str(), v);
-    } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
+template <class HandleCase>
+void forEachStoredCase(const std::string& directory, HandleCase handle) {
+    const Json stored = Json::load(directory + "/expected.json");
+    for (const auto& [name, entry] : stored["cases"].obj)
+        handle(name, entry["expected"],
+               measureCase(directory + "/" + name, entry["args"], stored["fs"].num, stored["gr_scale"].num));
+}
+
+int dumpStoredCases(const std::string& directory) {
+    forEachStoredCase(directory, [](const std::string& name, const Json&, const Metrics& metrics) {
+        for (const auto& [metric, value] : metrics)
+            std::printf("%s %s %.17g\n", name.c_str(), metric.c_str(), value);
+    });
     return 0;
+}
+
+// `expected` is null where the metric has no value (NaN).
+bool matches(const Json& expected, double value, double tolerance) {
+    if (expected.type == Json::Null)
+        return std::isnan(value);
+    return std::abs(value - expected.num) <= tolerance * std::max(1.0, std::abs(expected.num));
+}
+
+int checkStoredCases(const std::string& directory, double tolerance) {
+    int failures = 0, checked = 0;
+    forEachStoredCase(directory, [&](const std::string& name, const Json& expected, const Metrics& metrics) {
+        for (const auto& [metric, expectedValue] : expected.obj) {
+            ++checked;
+            const auto found = metrics.find(metric);
+            if (found == metrics.end()) {
+                std::printf("FAIL %s: %s missing\n", name.c_str(), metric.c_str());
+                ++failures;
+            } else if (!matches(expectedValue, found->second, tolerance)) {
+                const std::string text = expectedValue.type == Json::Null ? "NaN" : expectedValue.str;
+                std::printf("FAIL %s: %s = %.12g, expected %s\n", name.c_str(), metric.c_str(), found->second,
+                            text.c_str());
+                ++failures;
+            }
+        }
+    });
+    std::printf("%s: %d of %d metric values differ from the stored results (tol %g)\n", failures ? "FAILED" : "ok",
+                failures, checked, tolerance);
+    return failures ? 1 : 0;
+}
+
+// ---- one pair of files ----
+
+std::vector<int64_t> parseOnsets(const std::string& text) {
+    std::vector<int64_t> onsets;
+    if (text == "none")
+        return onsets;
+    for (const std::string& position : splitList(text))
+        onsets.push_back(static_cast<int64_t>(parseNumber("--onsets", position)));
+    return onsets;
+}
+
+// "name:hz:referenceHz"
+Probe parseProbe(const std::string& text) {
+    const std::vector<std::string> parts = splitList(text, ':');
+    if (parts.size() != 3)
+        throw std::runtime_error("--probe: expected name:frequency:reference, got '" + text + "'");
+    return {parts[0], parseNumber("--probe", parts[1]), parseNumber("--probe", parts[2])};
+}
+
+int analyzeFiles(Arguments args) {
+    double sampleRate = 0;
+    const Stereo input = readStereo(args.next());
+    const Stereo output = readStereo(args.next(), &sampleRate);
+    Traces traces;
+    traces.reductionDb = Stereo(output.frames());
+    traces.tpReductionDb = Signal(output.frames());
+    std::optional<std::vector<int64_t>> onsets;
+    std::vector<Probe> probes;
+    while (!args.done()) {
+        const std::string option = args.next();
+        if (option == "--gr")
+            traces.reductionDb = readStereo(args.value());
+        else if (option == "--tpgr")
+            traces.tpReductionDb = readStereo(args.value()).left;
+        else if (option == "--latency")
+            traces.latency = args.integer();
+        else if (option == "--cpu")
+            traces.cpuSeconds = args.number();
+        else if (option == "--onsets")
+            onsets = parseOnsets(args.value());
+        else if (option == "--probe")
+            probes.push_back(parseProbe(args.value()));
+        else
+            args.unknown();
+    }
+    const int64_t frames = output.frames();
+    if (input.frames() != frames || traces.reductionDb.frames() != frames || traces.tpReductionDb.size() != frames)
+        throw std::runtime_error("the input, output and gain-reduction files must be equally long");
+
+    for (const auto& [metric, value] : measure(input, output, traces, sampleRate, onsets, probes))
+        std::printf("%s %.17g\n", metric.c_str(), value);
+    return 0;
+}
+
+int run(int argc, char** argv) {
+    const std::string mode = argv[1];
+    if (mode == "--dump")
+        return dumpStoredCases(argv[2]);
+    if (mode != "--check")
+        return analyzeFiles(Arguments(argc, argv, 1));
+
+    double tolerance = 1e-6;
+    Arguments args(argc, argv, 3);
+    while (!args.done()) {
+        if (args.next() != "--tol")
+            args.unknown();
+        tolerance = args.number();
+    }
+    return checkStoredCases(argv[2], tolerance);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: osl_analyze in.wav out.wav --gr gr.wav --tpgr tpgr.wav [...]\n");
+        return 1;
+    }
+    return runTool([&] { return run(argc, argv); });
 }

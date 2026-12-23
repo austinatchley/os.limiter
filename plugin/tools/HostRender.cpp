@@ -1,54 +1,76 @@
-// osl_host_render: load any VST3 (or AU on macOS), render a WAV through it offline.
+// osl_host_render: load any VST3 (or AU on macOS), render a file through it offline.
 //   osl_host_render plugin.vst3|.component in.wav out.wav [param=value ...]
 //   osl_host_render plugin.vst3 --list-params          (names, ids, current value text)
 // Values: plain units for our own (ranged) params, "@0.5" = normalised 0..1, "#text" = parsed by the
 // plugin from display text (e.g. "Gain=#+4.0 dB" for third-party plugins).
-// Output is latency-compensated. Used for parity tests and by osl_shootout (osl_shootout
-// does the same in-process, see HostCommon.h).
+// Output is latency-compensated. Used for parity tests; osl_shootout does the same in-process.
 #include "HostCommon.h"
+#include "osl/offline/CommandLine.h"
+
+namespace {
+
+int listParameters(oslhost::PluginFile& file) {
+    const auto plugin = file.create(48000);
+    std::printf("%s (latency %d)\n", file.name().toRawUTF8(), plugin->getLatencySamples());
+    for (auto* parameter : plugin->getParameters()) {
+        const auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*>(parameter);
+        std::printf("  %-32s id=%-20s value=%s\n", parameter->getName(100).toRawUTF8(),
+                    hosted ? hosted->getParameterID().toRawUTF8() : "", parameter->getCurrentValueAsText().toRawUTF8());
+    }
+    return 0;
+}
+
+juce::AudioBuffer<float> readFile(const juce::File& file, double& sampleRate) {
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+    if (!reader)
+        throw std::runtime_error(("cannot read " + file.getFullPathName()).toStdString());
+    sampleRate = reader->sampleRate;
+    const int frames = static_cast<int>(reader->lengthInSamples);
+    juce::AudioBuffer<float> audio(2, frames);
+    reader->read(&audio, 0, frames, 0, true, true);
+    return audio;
+}
+
+void writeFile(const juce::File& file, const juce::AudioBuffer<float>& audio, double sampleRate) {
+    file.deleteFile();
+    const std::unique_ptr<juce::AudioFormatWriter> writer(
+        juce::WavAudioFormat().createWriterFor(new juce::FileOutputStream(file), sampleRate, 2, 32, {}, 0));
+    if (!writer)
+        throw std::runtime_error(("cannot write " + file.getFullPathName()).toStdString());
+    writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples());
+}
+
+int run(int argc, char** argv) {
+    const auto pathFrom = [](const char* text) {
+        return juce::File::getCurrentWorkingDirectory().getChildFile(juce::String::fromUTF8(text));
+    };
+    oslhost::PluginFile file(argv[1]);
+    if (juce::String(argv[2]) == "--list-params")
+        return listParameters(file);
+
+    double sampleRate = 0;
+    const auto input = readFile(pathFrom(argv[2]), sampleRate);
+    const auto plugin = file.create(sampleRate);
+    for (int i = 4; i < argc; ++i) {
+        const juce::String setting(argv[i]);
+        oslhost::setParameter(*plugin, setting.upToFirstOccurrenceOf("=", false, false),
+                              setting.fromFirstOccurrenceOf("=", false, false));
+    }
+    writeFile(pathFrom(argv[3]), oslhost::render(*plugin, input, sampleRate), sampleRate);
+    std::fprintf(stderr, "rendered %d samples, plugin latency %d\n", input.getNumSamples(),
+                 plugin->getLatencySamples());
+    return 0;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
-    juce::ScopedJuceInitialiser_GUI init;
+    const juce::ScopedJuceInitialiser_GUI juceInitialiser;
     if (argc < 3 || (argc < 4 && juce::String(argv[2]) != "--list-params")) {
-        std::fprintf(stderr, "usage: osl_host_render plugin in.wav out.wav [id=value ...] | plugin --list-params\n"); return 1;
+        std::fprintf(stderr, "usage: osl_host_render plugin in.wav out.wav [id=value ...] | plugin --list-params\n");
+        return 1;
     }
-    oslhost::Host host;
-    if (auto e = host.find(argv[1]); e.isNotEmpty()) { std::fprintf(stderr, "%s\n", e.toRawUTF8()); return 2; }
-
-    if (juce::String(argv[2]) == "--list-params") {
-        juce::String err;
-        auto plug = host.create(48000, 512, err);
-        if (!plug) { std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8()); return 4; }
-        std::printf("%s (latency %d)\n", host.descs[0]->name.toRawUTF8(), plug->getLatencySamples());
-        for (auto* p : plug->getParameters()) {
-            auto* hp = dynamic_cast<juce::HostedAudioProcessorParameter*>(p);
-            std::printf("  %-32s id=%-20s value=%s\n", p->getName(100).toRawUTF8(),
-                        hp ? hp->getParameterID().toRawUTF8() : "", p->getCurrentValueAsText().toRawUTF8());
-        }
-        return 0;
-    }
-
-    juce::AudioFormatManager afm; afm.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> rd(afm.createReaderFor(juce::File(argv[2])));
-    if (!rd) { std::fprintf(stderr, "cannot read %s\n", argv[2]); return 3; }
-    const double fs = rd->sampleRate; const int n = static_cast<int>(rd->lengthInSamples), block = 512;
-
-    juce::String err;
-    auto plug = host.create(fs, block, err);
-    if (!plug) { std::fprintf(stderr, "load failed: %s\n", err.toRawUTF8()); return 4; }
-    oslhost::configure(*plug, fs, block);
-    for (int i = 4; i < argc; ++i) {
-        juce::String kv(argv[i]);
-        auto id = kv.upToFirstOccurrenceOf("=", false, false), vs = kv.fromFirstOccurrenceOf("=", false, false);
-        if (!oslhost::setParam(*plug, id, vs)) { std::fprintf(stderr, "unknown param %s\n", id.toRawUTF8()); return 5; }
-    }
-    juce::AudioBuffer<float> in(2, n), out;
-    in.clear(); rd->read(&in, 0, n, 0, true, true);
-    const int lat = oslhost::render(*plug, in, out, fs, block);
-    juce::File(argv[3]).deleteFile();
-    juce::WavAudioFormat wav;
-    std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(new juce::FileOutputStream(juce::File(argv[3])), fs, 2, 32, {}, 0));
-    w->writeFromAudioSampleBuffer(out, 0, n);
-    std::fprintf(stderr, "rendered %d samples, plugin latency %d\n", n, lat);
-    return 0;
+    return osl::runTool([&] { return run(argc, argv); });
 }

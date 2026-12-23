@@ -5,14 +5,18 @@ The references were frozen from the C++ engine while it still nulled against the
 reference implementation (better than -100 dB on every case). They are regression checks: a change that
 moves a render needs its reason in the PR and `python tools/regen_fixtures.py references`.
 """
+import glob
+import json
 import os
-import subprocess
 
 import numpy as np
+import soundfile as sf
 
 import measure as M
+from binaries import ROOT, plugin_tool, plugin_vst3
+from signals import stereo, times
 
-REF = os.path.join(M.ROOT, "fixtures", "reference")
+REF = os.path.join(ROOT, "fixtures", "reference")
 NULL_LIMIT_DB = -100.0
 
 COMBOS = [
@@ -43,19 +47,28 @@ def combo_id(sets):
     return ",".join(sets) or "default"
 
 
+def load(name):
+    with open(os.path.join(REF, name)) as file:
+        return json.load(file)
+
+
 def parity_items():
-    return M.normalise(M.corpus_items(PARITY_SECONDS), -0.6, 3.0)
+    return M.normalise(M.corpus_items(PARITY_SECONDS), M.CEILING_DB, 3.0)
+
+
+def parity_render(x, sets):
+    return M.render(x, sets, block=PARITY_BLOCK)
 
 
 def tones():
     """Steady tones at fs/4 and fs/6 (#44), where the TP detector's parabolic interpolation does the most."""
     fs = M.FS
-    t = np.arange(int(1.5 * fs)) / fs
+    t = times(1.5)
     fade = np.minimum(1.0, np.minimum(t, t[-1] - t) / 0.05)
     out = {}
-    for name, f, ph in (("fs/4", fs / 4, np.pi / 4), ("fs/6", fs / 6, 0.3), ("0.99fs/4", fs / 4 * 0.99, 1.0)):
-        x = 0.5 * np.stack([np.sin(2 * np.pi * f * t + ph), np.sin(2 * np.pi * f * t + ph + 0.2)], 1)
-        out[name] = (x * fade[:, None]).astype(np.float32)
+    for name, hz, phase in (("fs/4", fs / 4, np.pi / 4), ("fs/6", fs / 6, 0.3), ("0.99fs/4", fs / 4 * 0.99, 1.0)):
+        x = 0.5 * stereo(np.sin(2 * np.pi * hz * t + phase), np.sin(2 * np.pi * hz * t + phase + 0.2))
+        out[name] = x * fade[:, None]
     return out
 
 
@@ -63,29 +76,76 @@ def tone_sets(interp):
     return ["input_gain_db=6", f"tp.interp={interp}"]
 
 
-CLI_SRC = os.path.join(M.CORPUS, "mix_edm.wav")
+# ---- the command-line processor ---------------------------------------------------------------------
+
 CLI_CASES = [
     ["--bits", "32"],
     ["--preset", "presets/punchy.json", "--gain", "3", "--character", "70", "--set", "smoother.type=raised_cosine"],
     ["--preset", "presets/sub_safe.json", "--ceiling", "-1", "--set", "detector.type=true_peak", "--bits", "16"],
 ]
 
-_REL = "plugin/build/{0}_artefacts/Release/{0}"
-SHOOTOUT = os.path.join(M.ROOT, _REL.format("osl_shootout"))
-HOST = os.path.join(M.ROOT, _REL.format("osl_host_render"))
-VST3 = os.path.join(M.ROOT, "plugin/build/OsLimiter_artefacts/Release/VST3/os-limiter.vst3")
-SHOOTOUT_CONFIG = os.path.join(M.ROOT, "shootouts", "self_test.json")
+
+def run_cli(args, folder):
+    """Runs osl_process with `args`. Returns what it printed and its files: {"out", "null", "gr"}."""
+    files = {name: os.path.join(folder, f"{name}.wav") for name in ("out", "null", "gr")}
+    source = os.path.join(M.CORPUS, "mix_edm.wav")
+    result = M.run(M.engine_tool("osl_process"), source, files["out"], *args, "--null", files["null"],
+                   "--gr", files["gr"])
+    return result.stdout, files
+
+
+# ---- the shootout -----------------------------------------------------------------------------------
+
 SHOOTOUT_ONLY = ["Character=0", "Character=100"]   # 100 exhausts the drive range
 
 
-def _exe(path):
-    return path if os.path.exists(path) else path + ".exe"
+def shootout_folder(only):
+    return os.path.join(REF, "shootout", only.replace("=", "_"))
 
 
-def shootout_built():
-    return all(os.path.exists(p) or os.path.exists(p + ".exe") for p in (SHOOTOUT, HOST)) and os.path.exists(VST3)
+def run_shootout(only, folder):
+    """Our plugin against itself at one Character setting; reports and audio go to `folder`."""
+    plugin_vst3()    # shootouts/self_test.json loads it
+    M.run(plugin_tool("osl_shootout"), "shootouts/self_test.json", "--fixtures", M.CORPUS, "--only", only,
+          "--target", "-9", "--out", folder)
 
 
-def run_shootout(only, out):
-    subprocess.check_call([_exe(SHOOTOUT), SHOOTOUT_CONFIG, "--fixtures", M.CORPUS, "--only", only, "--target", "-9",
-                           "--out", str(out)], cwd=M.ROOT, stdout=subprocess.DEVNULL)
+def wav_files(folder):
+    """Every WAV below `folder`, as sorted relative paths with "/"."""
+    found = glob.glob(os.path.join(folder, "**", "*.wav"), recursive=True)
+    return sorted(os.path.relpath(path, folder).replace(os.sep, "/") for path in found)
+
+
+def describe_wav(path):
+    """Format and fingerprint, as stored for each shootout file."""
+    info = sf.info(str(path))
+    return {"fs": info.samplerate, "subtype": info.subtype, **M.fingerprint(M.read_audio(path))}
+
+
+# ---- the bench --------------------------------------------------------------------------------------
+
+EXPECTED = os.path.join(ROOT, "fixtures", "expected")
+
+
+def bench_runs():
+    """name -> osl_bench arguments of the stored runs. CTest reads the same list."""
+    with open(os.path.join(EXPECTED, "runs.txt")) as file:
+        lines = [line.split() for line in file if line.strip() and not line.startswith("#")]
+    return {name: args for name, *args in lines}
+
+
+def run_bench(args, folder):
+    M.run(M.engine_tool("osl_bench"), *args, "--fixtures", M.CORPUS, "--out", folder)
+
+
+def assert_tables_match(got, expected, tolerance):
+    """The same columns, rows and text; numbers within `tolerance` relative to max(1, |expected|)."""
+    assert list(got.columns) == list(expected.columns)
+    assert len(got) == len(expected)
+    for name, column in expected.items():
+        if column.dtype.kind != "f":
+            assert list(got[name]) == list(column), name
+            continue
+        assert list(got[name].isna()) == list(column.isna()), name
+        error = ((got[name] - column).abs() / column.abs().clip(lower=1.0)).max()     # NaN is skipped
+        assert not error > tolerance, f"{name}: worst relative error {error:.3g}"

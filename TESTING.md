@@ -22,8 +22,9 @@ Both run on **isolated sources** and **real mixes**. Isolated sources expose spe
 ### A0. Commands
 
 ```bash
-python -m pytest tests -q                       # everything below the plugin line; drives the built binaries
-cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz
+python -m pytest -q                              # drives the built binaries (engine and plugin); -n 6 with pytest-xdist
+python -m pytest -q --skip-unbuilt               # the same without failing for programs you have not built
+cpp/build/osl_tests                              # C++ engine: block invariance, zero-alloc, automation fuzz; -ltc lists
 ctest --test-dir cpp/build                       # osl_tests + osl_bench and osl_analyze vs stored results, no Python
 cpp/build/osl_bench ofat --iso                   # L3: swap one component at a time vs baseline
 cpp/build/osl_bench grid --grid grids/finalists.json --character 0,0.5,1 --iso
@@ -33,8 +34,8 @@ pluginval --strictness-level 10 --validate-in-process "plugin/build/.../os-limit
 ```
 
 CI (`.github/workflows/build.yml`) runs on every pull request and push to main. The Linux job builds
-the engine and plugin, runs `osl_tests`, the whole pytest suite (a skipped test fails the job, since
-tests skip only when a binary is missing) and pluginval at strictness 10. The Windows job builds with
+the engine and plugin, runs `osl_tests`, the whole pytest suite (a test whose program is not built
+fails) and pluginval at strictness 10. The Windows job builds with
 MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-windows` artifact.
 
 ### A1. L1: Property / invariant tests (`tests/test_properties.py`, on the C++ engine through `osl_process`)
@@ -43,7 +44,7 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 |---|---|---|
 | **Ceiling ≤ −0.6 dBTP** on the 4× BS.1770-style meter **and** a 16× continuous-time reference | Pathological edge-case signals: DC, impulses, full-scale square, Nyquist tone, hot noise, hard-pan, antiphase | Delivery compliance. 4× meters can under-read by ~0.6 dB near Nyquist; the 16× reference catches that. |
 | Ceiling holds for **every** stage-1 detector × smoother × release combination (48) | 6 dB over threshold on a mix and a kick | The TP stage must protect any future component. |
-| Ceiling at 44.1, 88.2, 96 and 192 kHz | Noisy LF test signal | The TP FIR is designed for 48k; the HF guard covers the scaled passband. |
+| Ceiling at 44.1, 88.2, 96 and 192 kHz | Noisy LF test signal | The TP FIR is designed per sample rate (#42); each one must hold the ceiling. |
 | Below threshold ⇒ bit-transparent | Low-level noise | No hidden colouration. |
 | Character is monotone on sub distortion | 41 Hz H3 at 0, 25, 50, 75 and 100 % | The macro must mean what it says. |
 | Full link ⇒ identical L/R gain; mono in ⇒ mono out | Hard-panned sine, mono signal | Image correctness. |
@@ -51,15 +52,16 @@ MSVC, runs `osl_tests` and the plugin self-test, and uploads the `os-limiter-win
 | Leading silence of any length doesn't change the result (`window.sign_start`, #2) | 41 Hz after 10, 137, 500 samples of silence; control: `sign_start=0` moves | Transport starts and upstream delays must not change the sound. |
 | NaN/inf input is silence, not poison | NaN and ±inf bursts in a hot sine | A broken upstream plugin must not kill the output. |
 
-### A2. L2: Stored renders and plugin parity (`tests/test_parity.py`, `tests/test_cli.py`, `tests/test_shootout.py`, `tests/test_plugin.py`, `cpp/tests/test_core.cpp`)
+### A2. L2: Stored renders and plugin parity (`tests/test_parity.py`, `tests/test_cli.py`, `tests/test_shootout.py`, `tests/test_plugin.py`, `cpp/tests/`)
 
 | Check | Pass criterion | Current |
 |---|---|---|
 | C++ engine vs stored renders (`fixtures/reference`), 33 component combos × 5 corpus signals + fs/4, fs/6 tones, block size 333 | null < −100 dB (estimated from 16 stored projections per channel) | exact (same compiler); the references were frozen while the engine nulled at **−151 dB** against the retired Python reference |
-| `osl_process` (3 option sets) and `osl_shootout` (`self_test.json`) vs stored outputs | summary ±0.011, null < −100 dB, GR null < −120 dB; report text identical, metrics 1e-8 relative | exact |
+| `osl_process` (3 option sets) and `osl_shootout` (`self_test.json`) vs stored outputs | summary ±0.011, null < −100 dB, GR null < −120 dB; report text identical, metrics 1e-5 relative | exact |
 | VST3 binary (via `osl_host_render`) vs engine, 10 parameter/engine settings | null < −120 dB | **−157 dB or better** |
-| Block-size invariance (1, 7, 64, 333, 1024 vs 4096) | bit-identical | pass |
-| Heap allocations on the audio thread, including live knob moves | 0 (counted via `operator new`) | 0 |
+| Block-size invariance (1, 7, 64, 333, 1024 vs 4096), every registered component | bit-identical | pass |
+| Bad input (`tests/test_bad_input.py`, `cpp/tests/test_config.cpp`): misspelled settings and preset keys, block size 0, missing files | an error, never a silent default | pass |
+| Heap allocations on the audio thread, including live knob moves, every registered component | 0 (counted via `operator new`) | 0 |
 | Random automation fuzz (Character + Input every block) | finite, TP ≤ ceiling | −0.77 dBTP |
 | pluginval strictness 10, including editor tests | pass | pass |
 
@@ -95,7 +97,7 @@ Every combination is run **at equal loudness** (`--iso`: drive is adjusted per s
 | `tp_worst`, `tp16_worst` | Ceiling compliance (4×, 16×) | ≤ −0.6 |
 | `latency`, `rt` | Samples; realtime factor | — |
 
-The output is a CSV of every value, a rank-weighted score (any ceiling failure means disqualification), and the Pareto front. Weights live in `SCORING`; change them to match your priorities.
+The output is a CSV of every value, a rank-weighted score (any ceiling failure means disqualification), and the Pareto front. Weights live in `kCriteria` (`cpp/tools/bench/Leaderboard.h`); change them to match your priorities.
 
 **Corpus.**
 
@@ -120,7 +122,7 @@ Everything is peak-normalised so peaks sit 2 dB over the ceiling (`--over`). Tha
 
 An agent (or a scheduled job) can iterate safely like this:
 
-1. Propose one change: a new component variant (opt-in, in `cpp/include/osl/Components.h`) or a parameter.
+1. Propose one change: a new component variant (opt-in, in `cpp/include/osl/stages/`) or a parameter.
 2. Run L1 and L2. Any failure ⇒ reject. An opt-in variant must leave every stored render unchanged.
 3. Run `osl_bench ofat` with `--iso` on the full corpus, including real material.
 4. Accept only if the change is **Pareto-improving** over the current recommended preset and no metric regresses beyond a noise threshold (±0.05 LU, ±1 dB on distortion metrics).

@@ -1,5 +1,5 @@
-// osl_shootout: first ported from the retired Python shootout. Loudness-matched shootout between limiter plugins
-// (ours, Pro-L 2, Ozone, any VST3/AU), hosted in-process.
+// osl_shootout: loudness-matched shootout between limiter plugins (ours, Pro-L 2, Ozone, any VST3/AU), hosted
+// in-process.
 //
 //   osl_shootout shootout.json [--corpus '~/mixes/*.wav' ...] [--target -9] [--out shootout_out]
 //               [--subtype PCM_24|PCM_16|FLOAT] [--only name ...] [--fixtures fixtures/corpus]
@@ -8,326 +8,472 @@
 // parameter, rendered through the real plugin binary, then measured black-box from input and output.
 // Renders land in the layout listening/blind_test.html reads; every render also goes to
 // prints/<mix>__<contender>.wav. Without --corpus the synthetic mixes come from the corpus fixtures.
-// The config format is shootouts/*.json;
-// "host" is ignored, since plugins load in this process. Real files must be WAV.
-#include <cstdio>
-#include <iostream>
+// The config format is shootouts/*.json; "host" is ignored, since plugins load in this process.
+#include <cstring>
 
 #include "HostCommon.h"
-#include "osl/Offline.h"
+#include "osl/offline/CommandLine.h"
+#include "osl/offline/Corpus.h"
 
 using namespace osl;
-using namespace osl::offline;
-using osl::analysis::Stereo;
-namespace fsys = std::filesystem;
 
-// ------------------------------------------------------------------------------ config
-struct Contender { std::string name, plugin, drive, driveFmt = "{:.2f}"; double driveScale = 1, driveOffset = 0;
-                   std::vector<std::pair<std::string, std::string>> params; };
+namespace {
 
-static void setKv(std::vector<std::pair<std::string, std::string>>& kv, const std::string& k, const std::string& v) {
-    for (auto& [kk, vv] : kv) if (kk == k) { vv = v; return; }
-    kv.push_back({k, v});
+// ---- command line ----
+
+struct Options {
+    std::string configPath, outputDir = "shootout_out", fixturesDir = "fixtures/corpus";
+    std::vector<std::string> corpus, only;
+    double targetLufs = -9.0;
+    int printBits = 24;
+};
+
+int bitsOf(const std::string& subtype) {
+    if (subtype == "FLOAT")
+        return 32;
+    if (subtype == "PCM_24")
+        return 24;
+    if (subtype == "PCM_16")
+        return 16;
+    throw std::runtime_error("unsupported --subtype " + subtype + " (FLOAT, PCM_24, PCM_16)");
 }
 
-// shootout.expand: one contender per combination of "sweep" values (last key varies fastest).
-static std::vector<Contender> expand(const Json& contenders) {
-    std::vector<Contender> out;
-    for (auto& [name, c] : contenders.obj) {
-        Contender base; base.name = name;
-        base.plugin = c["plugin"].str; base.drive = c["drive"].str;
-        if (c.has("drive_fmt")) base.driveFmt = c["drive_fmt"].str;
-        if (c.has("drive_scale")) base.driveScale = c["drive_scale"].asNumber();
-        if (c.has("drive_offset")) base.driveOffset = c["drive_offset"].asNumber();
-        if (c.has("params")) for (auto& [k, v] : c["params"].obj) setKv(base.params, k, v.text());
-        if (!c.has("sweep") || c["sweep"].obj.empty()) { out.push_back(base); continue; }
-        const auto& sw = c["sweep"].obj;
-        std::vector<size_t> ix(sw.size(), 0);
-        while (true) {
-            Contender cc = base; std::string label;
-            for (size_t s = 0; s < sw.size(); ++s) {
-                const Json& v = sw[s].second.arr[ix[s]];
-                const std::string t = v.text();
-                const bool keep = v.type == Json::Number || t.rfind('#', 0) == 0 || t.rfind('@', 0) == 0;
-                setKv(cc.params, sw[s].first, keep ? t : "#" + t);
-                label += (s ? "," : "") + sw[s].first + "=" + t;
-            }
-            cc.name = name + "[" + label + "]";
-            out.push_back(cc);
-            size_t s = sw.size();
-            bool done = false;
-            while (true) {
-                if (s == 0) { done = true; break; }
-                --s;
-                if (++ix[s] < sw[s].second.arr.size()) break;
-                ix[s] = 0;
-            }
-            if (done) break;
+Options parseOptions(int argc, char** argv) {
+    Options options;
+    Arguments args(argc, argv, 1);
+    options.configPath = args.next();
+    std::vector<std::string>* list = nullptr;  // where plain arguments go: after --corpus or --only
+    while (!args.done()) {
+        const std::string option = args.next();
+        if (!startsWith(option, "--")) {
+            if (!list)
+                throw std::runtime_error("unexpected argument " + option);
+            list->push_back(option);
+            continue;
         }
+        list = nullptr;
+        if (option == "--corpus")
+            list = &options.corpus;
+        else if (option == "--only")
+            list = &options.only;
+        else if (option == "--target")
+            options.targetLufs = args.number();
+        else if (option == "--out")
+            options.outputDir = args.value();
+        else if (option == "--subtype")
+            options.printBits = bitsOf(args.value());
+        else if (option == "--fixtures")
+            options.fixturesDir = args.value();
+        else
+            args.unknown();
     }
-    return out;
+    return options;
 }
 
-static std::string safeDir(const std::string& n) {
-    std::string o;
-    for (unsigned char ch : n) o += (std::isalnum(ch) || std::strchr("-_.=,", ch)) ? static_cast<char>(ch) : '_';
-    return o;
+// ---- contenders ----
+
+using Parameters = std::vector<std::pair<std::string, std::string>>;
+
+struct Contender {
+    std::string name, plugin;
+    Parameters parameters;
+    // The gain parameter used to match loudness, set to format(offset + dB * scale)
+    std::string drive, driveFormat = "{:.2f}";
+    double driveScale = 1, driveOffset = 0;
+};
+
+void setParameter(Parameters& parameters, const std::string& name, const std::string& value) {
+    for (auto& [existing, existingValue] : parameters)
+        if (existing == name) {
+            existingValue = value;
+            return;
+        }
+    parameters.push_back({name, value});
 }
 
-// Python str.format for one float field: "{}", "{:.2f}", "#{:+.2f} dB", "{:g}" ...
-static std::string pyFormat(const std::string& fmt, double v) {
-    auto a = fmt.find('{'), b = fmt.find('}', a);
-    if (a == std::string::npos || b == std::string::npos) return fmt;
-    std::string spec = fmt.substr(a + 1, b - a - 1), out;
-    if (spec.empty()) out = pyNum(v);
-    else {
-        if (spec[0] != ':') throw std::runtime_error("unsupported drive_fmt " + fmt);
-        spec = spec.substr(1);
-        char type = 'g';
-        if (!spec.empty() && std::isalpha(static_cast<unsigned char>(spec.back()))) { type = spec.back(); spec.pop_back(); }
-        if (type != 'f' && type != 'g' && type != 'e' && type != 'F' && type != 'G' && type != 'E')
-            throw std::runtime_error("unsupported drive_fmt " + fmt);
-        char buf[64]; std::snprintf(buf, sizeof buf, ("%" + spec + type).c_str(), v); out = buf;
+Contender readContender(const std::string& name, const Json& json) {
+    Contender contender;
+    contender.name = name;
+    contender.plugin = json["plugin"].str;
+    contender.drive = json["drive"].str;
+    if (const Json* format = json.find("drive_fmt"))
+        contender.driveFormat = format->str;
+    if (const Json* scale = json.find("drive_scale"))
+        contender.driveScale = scale->asNumber();
+    if (const Json* offset = json.find("drive_offset"))
+        contender.driveOffset = offset->asNumber();
+    if (const Json* parameters = json.find("params"))
+        for (const auto& [parameter, value] : parameters->obj)
+            setParameter(contender.parameters, parameter, value.text());
+    return contender;
+}
+
+// One contender per combination of the "sweep" values; the last parameter varies fastest.
+std::vector<Contender> expandSweep(const Contender& base, const Json& sweep) {
+    struct Partial {
+        Contender contender;
+        std::string label;
+    };
+    std::vector<Partial> partials{{base, ""}};
+    for (const auto& [parameter, values] : sweep.obj) {
+        std::vector<Partial> extended;
+        for (const Partial& partial : partials)
+            for (const Json& value : values.arr) {
+                const std::string text = value.text();
+                // plain text is a display text, which needs the "#" mark
+                const bool marked = value.type == Json::Number || startsWith(text, "#") || startsWith(text, "@");
+                Partial next = partial;
+                setParameter(next.contender.parameters, parameter, marked ? text : "#" + text);
+                next.label += (next.label.empty() ? "" : ",") + parameter + "=" + text;
+                extended.push_back(next);
+            }
+        partials = extended;
     }
-    return fmt.substr(0, a) + out + fmt.substr(b + 1);
-}
-
-// ------------------------------------------------------------------------------ rendering
-static juce::AudioBuffer<float> toBuffer(const Stereo& x) {
-    juce::AudioBuffer<float> b(2, static_cast<int>(x.size()));
-    for (int c = 0; c < 2; ++c) for (size_t i = 0; i < x.size(); ++i) b.setSample(c, static_cast<int>(i), static_cast<float>(x.ch(c)[i]));
-    return b;
-}
-static Stereo fromBuffer(const juce::AudioBuffer<float>& b) {
-    Stereo s; s.l.resize(static_cast<size_t>(b.getNumSamples())); s.r.resize(s.l.size());
-    for (int i = 0; i < b.getNumSamples(); ++i) { s.l[(size_t)i] = b.getSample(0, i); s.r[(size_t)i] = b.getSample(1, i); }
-    return s;
-}
-
-// A fresh instance per render, as the Python tool gets from one osl_host_render process per render.
-static Stereo renderPlugin(oslhost::Host& host, const Stereo& x, const std::vector<std::pair<std::string, std::string>>& params) {
-    juce::String err;
-    auto plug = host.create(kFs, 512, err);
-    if (!plug) throw std::runtime_error(("load failed: " + err).toStdString());
-    oslhost::configure(*plug, kFs, 512);
-    for (auto& [k, v] : params)
-        if (!oslhost::setParam(*plug, k, v)) throw std::runtime_error("unknown param " + k);
-    juce::AudioBuffer<float> in = toBuffer(x), out;
-    oslhost::render(*plug, in, out, kFs, 512);
-    return fromBuffer(out);
-}
-
-// Cross-correlation sum over both channels for lags -maxLag..maxLag (scipy.signal.correlate
-// "full", read around zero lag): c[lag] = sum_t y[t + lag] x[t].
-static std::vector<double> xcorr(const Stereo& y, const Stereo& x, int64_t maxLag) {
-    size_t N = 1; while (N < y.size() + x.size()) N <<= 1;
-    std::vector<cplx> acc(N, cplx(0, 0));
-    for (int c = 0; c < 2; ++c) {
-        std::vector<cplx> Y(N, cplx(0, 0)), X(N, cplx(0, 0));
-        for (size_t i = 0; i < y.size(); ++i) Y[i] = y.ch(c)[i];
-        for (size_t i = 0; i < x.size(); ++i) X[i] = x.ch(c)[i];
-        fftRadix2(Y); fftRadix2(X);
-        for (size_t k = 0; k < N; ++k) acc[k] += Y[k] * std::conj(X[k]);
+    std::vector<Contender> contenders;
+    for (Partial& partial : partials) {
+        if (!partial.label.empty())
+            partial.contender.name += "[" + partial.label + "]";
+        contenders.push_back(partial.contender);
     }
-    fftRadix2(acc, true);
-    std::vector<double> r(static_cast<size_t>(2 * maxLag + 1));
-    for (int64_t lag = -maxLag; lag <= maxLag; ++lag) r[(size_t)(lag + maxLag)] = acc[(size_t)((lag + (int64_t)N) % (int64_t)N)].real();
-    return r;
+    return contenders;
 }
 
-// shootout.render_aligned: pad with silence, render, remove any latency the host missed.
-static Stereo renderAligned(oslhost::Host& host, const Stereo& x, const std::vector<std::pair<std::string, std::string>>& params,
-                            double padS = 0.25) {
-    const int64_t pad = static_cast<int64_t>(padS * kFs), n = static_cast<int64_t>(x.size());
-    Stereo xp; xp.l.assign((size_t)(n + 2 * pad), 0.0); xp.r = xp.l;
-    for (int64_t i = 0; i < n; ++i) { xp.l[(size_t)(i + pad)] = x.l[(size_t)i]; xp.r[(size_t)(i + pad)] = x.r[(size_t)i]; }
-    Stereo y = renderPlugin(host, xp, params);
-    auto c = xcorr(y, xp, pad);
-    const int64_t lag = static_cast<int64_t>(std::max_element(c.begin(), c.end()) - c.begin()) - pad;
-    const int64_t s = std::abs(lag) < pad ? pad + lag : pad;
-    Stereo o; o.l.assign(y.l.begin() + s, y.l.begin() + s + n); o.r.assign(y.r.begin() + s, y.r.begin() + s + n);
-    return o;
-}
-
-struct Match { double drive; Stereo y; double lufs; };
-
-// shootout.match: bisect the drive so the output hits `target` LUFS-I.
-static Match match(oslhost::Host& host, const Contender& c, const Stereo& x, double target,
-                   double lo = -6.0, double hi = 24.0, double tol = 0.05, int iters = 9) {
-    Match best{};
-    for (int it = 0; it < iters; ++it) {
-        const double mid = 0.5 * (lo + hi);
-        auto p = c.params;
-        setKv(p, c.drive, pyFormat(c.driveFmt, c.driveOffset + mid * c.driveScale));
-        Stereo y = renderAligned(host, x, p);
-        const double L = analysis::lufsI(y, kFs);
-        best = {mid, std::move(y), L};
-        if (std::abs(L - target) < tol) break;
-        if (L < target) lo = mid; else hi = mid;
+std::vector<Contender> loadContenders(const Options& options) {
+    const Json config = Json::load(options.configPath);
+    std::vector<Contender> contenders;
+    for (const auto& [name, json] : config["contenders"].obj) {
+        const Json* sweep = json.find("sweep");
+        for (const Contender& contender : expandSweep(readContender(name, json), sweep ? *sweep : Json()))
+            if (options.only.empty() || containsAny(contender.name, options.only))
+                contenders.push_back(contender);
     }
+    return contenders;
+}
+
+// Python's str.format for one float field: "{}", "{:.2f}", "#{:+.2f} dB", "{:g}" ...
+std::string pythonFormat(const std::string& format, double value) {
+    const size_t open = format.find('{'), close = format.find('}', open);
+    if (open == std::string::npos || close == std::string::npos)
+        return format;
+    std::string spec = format.substr(open + 1, close - open - 1);
+    std::string number;
+    if (spec.empty()) {
+        number = shortestNumber(value);
+    } else {
+        if (!std::isalpha(static_cast<unsigned char>(spec.back())))
+            spec += 'g';
+        if (spec[0] != ':' || !std::strchr("fgeFGE", spec.back()))
+            throw std::runtime_error("unsupported drive_fmt " + format);
+        number = formatted(("%" + spec.substr(1)).c_str(), value);
+    }
+    return format.substr(0, open) + number + format.substr(close + 1);
+}
+
+// ---- rendering ----
+
+juce::AudioBuffer<float> toBuffer(const Stereo& audio) {
+    juce::AudioBuffer<float> buffer(2, static_cast<int>(audio.frames()));
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            buffer.setSample(ch, i, static_cast<float>(audio.channel(ch)[i]));
+    return buffer;
+}
+
+Stereo toStereo(const juce::AudioBuffer<float>& buffer) {
+    Stereo audio(buffer.getNumSamples());
+    for (int ch = 0; ch < 2; ++ch)
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            audio.channel(ch)[i] = buffer.getSample(ch, i);
+    return audio;
+}
+
+// A fresh instance per render, so no state carries over.
+Stereo renderPlugin(oslhost::PluginFile& file, const Stereo& audio, const Parameters& parameters) {
+    const auto plugin = file.create(kCorpusRate);
+    for (const auto& [name, value] : parameters)
+        oslhost::setParameter(*plugin, name, value);
+    return toStereo(oslhost::render(*plugin, toBuffer(audio), kCorpusRate));
+}
+
+// How many samples `output` is behind `input` (-maxLag..maxLag): the peak of their cross-correlation, summed
+// over both channels.
+int64_t measureLag(const Stereo& output, const Stereo& input, int64_t maxLag) {
+    size_t size = 1;
+    while (size < static_cast<size_t>(output.frames() + input.frames()))
+        size <<= 1;
+    const auto transform = [size](const Signal& signal) {
+        std::vector<Complex> bins(size);
+        std::copy(signal.begin(), signal.end(), bins.begin());
+        fftRadix2(bins);
+        return bins;
+    };
+    std::vector<Complex> correlation(size);
+    for (int ch = 0; ch < 2; ++ch) {
+        const std::vector<Complex> outputBins = transform(output.channel(ch)), inputBins = transform(input.channel(ch));
+        for (size_t k = 0; k < size; ++k)
+            correlation[k] += outputBins[k] * std::conj(inputBins[k]);
+    }
+    fftRadix2(correlation, true);
+
+    const int64_t length = static_cast<int64_t>(size);
+    const auto at = [&](int64_t lag) {
+        return correlation[static_cast<size_t>((lag + length) % length)].real();
+    };
+    int64_t best = -maxLag;
+    for (int64_t lag = -maxLag; lag <= maxLag; ++lag)
+        if (at(lag) > at(best))
+            best = lag;
     return best;
 }
 
-// ------------------------------------------------------------------------------ metrics
-// shootout.gr_estimate: per-channel GR (dB) from 1 ms RMS ratios (centred box, scipy "same").
-static std::array<std::vector<double>, 2> grEstimate(const Stereo& x, const Stereo& y, double fs, double ms = 1.0) {
-    const int64_t n = std::max<int64_t>(1, static_cast<int64_t>(ms * 1e-3 * fs)), N = static_cast<int64_t>(x.size());
-    const int64_t lo = n / 2, hi = (n - 1) / 2;   // window [i - n/2, i + (n-1)/2]
-    std::array<std::vector<double>, 2> gr;
-    for (int c = 0; c < 2; ++c) {
-        auto boxRms = [&](const std::vector<double>& v) {
-            std::vector<double> cs(static_cast<size_t>(N + 1), 0.0);
-            for (int64_t i = 0; i < N; ++i) cs[(size_t)(i + 1)] = cs[(size_t)i] + v[(size_t)i] * v[(size_t)i];
-            std::vector<double> r(static_cast<size_t>(N));
-            for (int64_t i = 0; i < N; ++i) {
-                const int64_t a = std::max<int64_t>(0, i - lo), b = std::min<int64_t>(N, i + hi + 1);
-                r[(size_t)i] = std::sqrt(std::max(0.0, cs[(size_t)b] - cs[(size_t)a]) / static_cast<double>(n)) + 1e-9;
-            }
-            return r;
-        };
-        auto rx = boxRms(x.ch(c)), ry = boxRms(y.ch(c));
-        gr[(size_t)c].resize(static_cast<size_t>(N));
-        for (int64_t i = 0; i < N; ++i) {
-            double g = std::clamp(analysis::db(rx[(size_t)i]) - analysis::db(ry[(size_t)i]), 0.0, 40.0);
-            gr[(size_t)c][(size_t)i] = rx[(size_t)i] < 1e-4 ? 0.0 : g;
-        }
-    }
-    return gr;
+// Renders with silence at both ends and removes any latency the plugin did not report.
+Stereo renderAligned(oslhost::PluginFile& file, const Stereo& audio, const Parameters& parameters) {
+    const int64_t padding = static_cast<int64_t>(0.25 * kCorpusRate);
+    Stereo padded(audio.frames() + 2 * padding);
+    for (int ch = 0; ch < 2; ++ch)
+        std::copy(audio.channel(ch).begin(), audio.channel(ch).end(), padded.channel(ch).begin() + padding);
+    const Stereo rendered = renderPlugin(file, padded, parameters);
+
+    const int64_t lag = measureLag(rendered, padded, padding);
+    const int64_t start = std::abs(lag) < padding ? padding + lag : padding;
+    Stereo aligned(audio.frames());
+    for (int ch = 0; ch < 2; ++ch)
+        std::copy_n(rendered.channel(ch).begin() + start, audio.frames(), aligned.channel(ch).begin());
+    return aligned;
 }
 
-struct Row { std::vector<std::pair<std::string, double>> m; std::string contender, signal; bool matched; };
+struct MatchedRender {
+    double driveDb = 0;
+    Stereo output;
+    double lufs = 0;
+};
 
-static std::vector<std::pair<std::string, double>> metrics(const Stereo& x, const Stereo& y, double fs, double drive, const Item& it) {
-    const double g = std::pow(10.0, drive / 20);
-    Stereo xg = x; for (auto& v : xg.l) v *= g; for (auto& v : xg.r) v *= g;
-    auto gr = grEstimate(xg, y, fs);
-    std::vector<double> mx(gr[0].size());
-    double wander = 0; size_t act = 0;
-    for (size_t i = 0; i < mx.size(); ++i) {
-        mx[i] = std::max(gr[0][i], gr[1][i]);
-        if (mx[i] > 0.05) { wander += std::abs(gr[0][i] - gr[1][i]); ++act; }
+// Bisects the contender's drive until the output has the target loudness.
+MatchedRender renderAtLoudness(oslhost::PluginFile& file, const Contender& contender, const Stereo& audio,
+                               double targetLufs) {
+    constexpr int kMaxRenders = 9;
+    constexpr double kToleranceLu = 0.05;
+    double low = -6.0, high = 24.0;
+    MatchedRender result;
+    for (int attempt = 0; attempt < kMaxRenders; ++attempt) {
+        result.driveDb = 0.5 * (low + high);
+        Parameters parameters = contender.parameters;
+        const double drive = contender.driveOffset + result.driveDb * contender.driveScale;
+        setParameter(parameters, contender.drive, pythonFormat(contender.driveFormat, drive));
+        result.output = renderAligned(file, audio, parameters);
+        result.lufs = integratedLufs(result.output, kCorpusRate);
+        if (std::abs(result.lufs - targetLufs) < kToleranceLu)
+            break;
+        (result.lufs < targetLufs ? low : high) = result.driveDb;
     }
-    const double lufs = analysis::lufsI(y, fs), tp4 = analysis::truePeakDb(y);
-    auto ons = it.hasOnsets ? it.onsets : analysis::onsets(xg, fs);
-    std::vector<std::pair<std::string, double>> m = {
-        {"drive_db", drive}, {"lufs_out", lufs}, {"tp4", tp4}, {"tp16", analysis::truePeakRefDb(y)},
-        {"plr", tp4 - lufs}, {"punch", analysis::punch(xg, y, fs, ons)},
-        {"image_wander_est", act ? wander / static_cast<double>(act) : 0.0}};
-    auto gm = analysis::gainModulation(mx, fs);
-    m.push_back({"gmod_lf_est", gm.at("gmod_lf")});
-    m.push_back({"gmod_hf_est", gm.at("gmod_hf")});
+    return result;
+}
+
+// ---- black-box measurements ----
+
+// RMS over 1 ms around each sample.
+Signal slidingRms(const Signal& signal) {
+    const int64_t width = static_cast<int64_t>(1e-3 * kCorpusRate), frames = signal.size();
+    Signal energy(frames + 1);  // of the first i samples
+    for (int64_t i = 0; i < frames; ++i)
+        energy[i + 1] = energy[i] + signal[i] * signal[i];
+    Signal rms(frames);
+    for (int64_t i = 0; i < frames; ++i) {
+        const int64_t begin = std::max<int64_t>(0, i - width / 2), end = std::min(frames, i + (width - 1) / 2 + 1);
+        rms[i] = std::sqrt(std::max(0.0, energy[end] - energy[begin]) / static_cast<double>(width)) + 1e-9;
+    }
+    return rms;
+}
+
+// Gain reduction per channel (dB) from the ratio of short RMS levels.
+Stereo estimateReduction(const Stereo& input, const Stereo& output) {
+    Stereo reduction(input.frames());
+    for (int ch = 0; ch < 2; ++ch) {
+        const Signal in = slidingRms(input.channel(ch)), out = slidingRms(output.channel(ch));
+        for (int64_t i = 0; i < input.frames(); ++i)
+            if (in[i] >= 1e-4)
+                reduction.channel(ch)[i] = std::clamp(levelDb(in[i]) - levelDb(out[i]), 0.0, 40.0);
+    }
+    return reduction;
+}
+
+// In the order of the report. *Est: estimated from input and output.
+struct Measurements {
+    double driveDb, lufs, truePeak4x, truePeak16x, peakToLoudness, punch, imageWanderEst, modulationLowEst,
+        modulationHighEst;
+
+    std::vector<double> values() const {
+        return {driveDb, lufs,           truePeak4x,       truePeak16x,      peakToLoudness,
+                punch,   imageWanderEst, modulationLowEst, modulationHighEst};
+    }
+};
+const std::vector<std::string> kMeasurementNames = {"drive_db", "lufs_out",         "tp4",         "tp16",       "plr",
+                                                    "punch",    "image_wander_est", "gmod_lf_est", "gmod_hf_est"};
+
+Measurements measureRender(const CorpusItem& item, const MatchedRender& render) {
+    Stereo input = item.audio;
+    input.scale(dbToGain(render.driveDb));
+    const Stereo& output = render.output;
+    const Stereo reduction = estimateReduction(input, output);
+    std::vector<double> larger;
+    for (int64_t i = 0; i < reduction.frames(); ++i)
+        larger.push_back(std::max(reduction.left[i], reduction.right[i]));
+    const GainModulation modulation = gainModulation(larger, kCorpusRate);
+
+    Measurements m;
+    m.driveDb = render.driveDb;
+    m.lufs = render.lufs;
+    m.truePeak4x = truePeakDb(output);
+    m.truePeak16x = truePeakRefDb(output);
+    m.peakToLoudness = m.truePeak4x - m.lufs;
+    m.punch = punch(input, output, kCorpusRate, item.onsets ? *item.onsets : detectOnsets(input, kCorpusRate));
+    m.imageWanderEst = imageWander(reduction);
+    m.modulationLowEst = modulation.lowDb;
+    m.modulationHighEst = modulation.highDb;
     return m;
 }
 
-static void write(const std::string& path, const Stereo& s, const std::string& subtype = "FLOAT") {
-    const int bits = subtype == "FLOAT" ? 32 : subtype == "PCM_24" ? 24 : subtype == "PCM_16" ? 16 : 0;
-    if (!bits) throw std::runtime_error("unsupported --subtype " + subtype + " (FLOAT, PCM_24, PCM_16)");
-    Wav w; w.fs = static_cast<int>(kFs); w.ch = 2; w.d.resize(2 * s.size());
-    for (size_t i = 0; i < s.size(); ++i) { w.d[2 * i] = static_cast<float>(s.l[i]); w.d[2 * i + 1] = static_cast<float>(s.r[i]); }
-    if (bits == 32) writeWav(path.c_str(), w); else writeWavPcm(path.c_str(), w, bits);
+// ---- report ----
+
+struct Result {
+    std::string contender, signal;
+    Measurements measurements;
+    bool matched;  // reached the target loudness
+};
+
+void writeCsv(const std::string& path, const std::vector<Result>& results) {
+    std::ofstream file(path);
+    if (results.empty())
+        return;
+    for (const std::string& name : kMeasurementNames)
+        file << name << ",";
+    file << "contender,signal,matched\n";
+    for (const Result& result : results) {
+        for (const double value : result.measurements.values())
+            file << shortestNumber(value) << ",";
+        file << csvField(result.contender) << "," << csvField(result.signal) << ","
+             << (result.matched ? "True" : "False") << "\n";
+    }
 }
 
-int main(int argc, char** argv) {
-    juce::ScopedJuceInitialiser_GUI init;
-    try {
-        if (argc < 2) { std::fprintf(stderr, "usage: osl_shootout config.json [--corpus globs...] [--target -9] [--out dir] [--subtype PCM_24] [--only names...] [--fixtures dir]\n"); return 1; }
-        std::string config = argv[1], out = "shootout_out", subtype = "PCM_24", fixtures = "fixtures/corpus";
-        double target = -9.0; std::vector<std::string> corpus, only; std::vector<std::string>* list = nullptr;
-        for (int i = 2; i < argc; ++i) {
-            std::string a = argv[i];
-            auto next = [&]() -> std::string { if (i + 1 >= argc) throw std::runtime_error("missing value for " + a); return argv[++i]; };
-            if (a == "--corpus") list = &corpus; else if (a == "--only") list = &only;
-            else if (a == "--target") { target = std::stod(next()); list = nullptr; }
-            else if (a == "--out") { out = next(); list = nullptr; }
-            else if (a == "--subtype") { subtype = next(); list = nullptr; }
-            else if (a == "--fixtures") { fixtures = next(); list = nullptr; }
-            else if (a.rfind("--", 0) == 0) throw std::runtime_error("unknown option " + a);
-            else if (list) list->push_back(a);
-            else throw std::runtime_error("unexpected argument " + a);
-        }
-        Json cfg = Json::load(config);
-        auto contenders = expand(cfg["contenders"]);
-        if (!only.empty())
-            contenders.erase(std::remove_if(contenders.begin(), contenders.end(), [&](const Contender& c) {
-                for (auto& o : only) if (c.name.find(o) != std::string::npos) return false; return true; }), contenders.end());
-        std::map<std::string, std::unique_ptr<oslhost::Host>> hosts;
-        for (auto& c : contenders) {
-            if (hosts.count(c.plugin)) continue;
-            auto h = std::make_unique<oslhost::Host>();
-            if (auto e = h->find(c.plugin); e.isNotEmpty()) throw std::runtime_error(e.toStdString());
-            hosts[c.plugin] = std::move(h);
-        }
+// Means per contender in alphabetical order, then the worst 16x true peak and the share of matched files.
+std::string summaryTable(const std::vector<Result>& results) {
+    std::map<std::string, std::vector<const Result*>> byContender;
+    for (const Result& result : results)
+        byContender[result.contender].push_back(&result);
 
-        std::vector<Item> items;
-        if (!corpus.empty()) items = loadFiles(corpus, "real");
-        else for (auto& it : loadFixtures(fixtures)) if (it.name.rfind("mix_", 0) == 0) items.push_back(it);
-        normalise(items);
+    std::vector<std::string> columns;
+    if (!results.empty())
+        columns = kMeasurementNames;
+    columns.insert(columns.end(), {"matched", "tp16_worst", "matched_pct"});
+    std::vector<TableRow> rows;
+    for (const auto& [contender, contenderResults] : byContender) {
+        const double count = static_cast<double>(contenderResults.size());
+        std::vector<double> means(kMeasurementNames.size(), 0.0);
+        double matched = 0, worstPeak = -std::numeric_limits<double>::infinity();
+        for (const Result* result : contenderResults) {
+            const std::vector<double> values = result->measurements.values();
+            for (size_t j = 0; j < values.size(); ++j)
+                means[j] += values[j];
+            matched += result->matched ? 1.0 : 0.0;
+            worstPeak = std::max(worstPeak, result->measurements.truePeak16x);
+        }
+        for (double& mean : means)
+            mean /= count;
+        means.insert(means.end(), {matched / count, worstPeak, 100 * (matched / count)});
+        rows.push_back({contender, means});
+    }
+    return markdownTable("contender", columns, rows);
+}
 
-        const std::string refDir = out + "/renders/_reference", inDir = out + "/inputs", prDir = out + "/prints";
-        fsys::create_directories(refDir); fsys::create_directories(inDir); fsys::create_directories(prDir);
-        std::vector<Row> rows;
-        for (auto& it : items) {
-            write(inDir + "/" + it.name + ".wav", it.x);
-            const double g = std::pow(10.0, (target - analysis::lufsI(it.x, kFs)) / 20);   // unlimited, matched reference
-            Stereo ref = it.x; for (auto& v : ref.l) v *= g; for (auto& v : ref.r) v *= g;
-            write(refDir + "/" + it.name + ".wav", ref);
-            for (auto& c : contenders) {
-                Match mt = match(*hosts[c.plugin], c, it.x, target);
-                const std::string d = out + "/renders/" + safeDir(c.name);
-                fsys::create_directories(d);
-                write(d + "/" + it.name + ".wav", mt.y);
-                write(prDir + "/" + it.name + "__" + safeDir(c.name) + ".wav", mt.y, subtype);
-                Row r{metrics(it.x, mt.y, kFs, mt.drive, it), c.name, it.name, std::abs(mt.lufs - target) < 0.25};
-                if (!r.matched)
-                    std::printf("  WARNING %s on %s: reached %.2f LUFS, not %s (drive range exhausted). "
-                                "Not a fair loudness match: compare it separately.\n", c.name.c_str(), it.name.c_str(), mt.lufs, pyNum(target).c_str());
-                double tp4 = r.m[2].second, tp16 = r.m[3].second;
-                std::printf("  %-24s %-14s drive %+6.2f dB  LUFS %6.2f  TP %+.2f/%+.2f\n", it.name.c_str(), c.name.c_str(), mt.drive, mt.lufs, tp4, tp16);
-                std::fflush(stdout);
-                rows.push_back(std::move(r));
-            }
-        }
+void writeReport(const Options& options, const std::vector<Result>& results) {
+    writeCsv(options.outputDir + "/shootout.csv", results);
+    const std::string table = summaryTable(results);
+    std::ofstream file(options.outputDir + "/shootout.md");
+    file << "Matched to " << shortestNumber(options.targetLufs)
+         << " LUFS-I. *_est metrics are black-box estimates from input/output.\n\n"
+         << table;
+    const char* folder = options.outputDir.c_str();
+    std::printf("%s\n\nrenders: %s/renders\nlisten:  listening/listen.py \"%s\"\n", table.c_str(), folder, folder);
+}
 
-        // shootout.csv: metric columns, contender, signal, matched
-        {
-            std::ofstream f(out + "/shootout.csv");
-            if (!rows.empty()) {
-                for (auto& [k, v] : rows[0].m) f << k << ",";
-                f << "contender,signal,matched\n";
-                auto q = [](const std::string& s) { return s.find_first_of(",\"") != std::string::npos ? "\"" + s + "\"" : s; };
-                for (auto& r : rows) {
-                    for (auto& [k, v] : r.m) f << pyNum(v) << ",";
-                    f << q(r.contender) << "," << q(r.signal) << "," << (r.matched ? "True" : "False") << "\n";
-                }
-            }
-        }
-        // per-contender means (groupby sorts), then tp16_worst and matched_pct
-        std::vector<std::string> names;
-        for (auto& r : rows) if (std::find(names.begin(), names.end(), r.contender) == names.end()) names.push_back(r.contender);
-        std::sort(names.begin(), names.end());
-        std::vector<std::string> cols;
-        if (!rows.empty()) for (auto& [k, v] : rows[0].m) cols.push_back(k);
-        cols.push_back("matched"); cols.push_back("tp16_worst"); cols.push_back("matched_pct");
-        std::vector<std::pair<std::string, std::vector<double>>> agg;
-        for (auto& nm : names) {
-            std::vector<double> sum(cols.size(), 0.0); double worst = -INFINITY; int cnt = 0;
-            for (auto& r : rows) {
-                if (r.contender != nm) continue;
-                ++cnt;
-                for (size_t j = 0; j < r.m.size(); ++j) sum[j] += r.m[j].second;
-                sum[r.m.size()] += r.matched ? 1.0 : 0.0;
-                worst = std::max(worst, r.m[3].second);
-            }
-            for (size_t j = 0; j + 2 < cols.size(); ++j) sum[j] /= cnt;
-            sum[cols.size() - 2] = worst;
-            sum[cols.size() - 1] = 100 * sum[cols.size() - 3];
-            agg.push_back({nm, sum});
-        }
-        const std::string table = pipeTable("contender", cols, agg);
-        std::cout << table << "\n";
-        std::ofstream md(out + "/shootout.md");
-        md << "Matched to " << pyNum(target) << " LUFS-I. *_est metrics are black-box estimates from input/output.\n\n" << table;
-        std::printf("\nrenders: %s/renders\nlisten:  listening/listen.py \"%s\"\n", out.c_str(), out.c_str());
-    } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }
+// ---- the shootout ----
+
+std::vector<CorpusItem> loadSignals(const Options& options) {
+    std::vector<CorpusItem> items;
+    if (!options.corpus.empty())
+        items = loadFiles(options.corpus, "real");
+    else
+        for (CorpusItem& item : loadFixtures(options.fixturesDir))
+            if (startsWith(item.name, "mix_"))
+                items.push_back(std::move(item));
+    normalise(items);
+    return items;
+}
+
+std::string safeFileName(const std::string& name) {
+    std::string safe;
+    for (const char c : name)
+        safe += std::isalnum(static_cast<unsigned char>(c)) || std::strchr("-_.=,", c) ? c : '_';
+    return safe;
+}
+
+void writeSignal(const std::string& folder, const std::string& name, const Stereo& audio, int bits = 32) {
+    std::filesystem::create_directories(folder);
+    writeStereo(folder + "/" + name + ".wav", audio, kCorpusRate, bits);
+}
+
+Result runContender(oslhost::PluginFile& file, const Contender& contender, const CorpusItem& item,
+                    const Options& options) {
+    const MatchedRender render = renderAtLoudness(file, contender, item.audio, options.targetLufs);
+    const std::string safeName = safeFileName(contender.name);
+    writeSignal(options.outputDir + "/renders/" + safeName, item.name, render.output);
+    writeSignal(options.outputDir + "/prints", item.name + "__" + safeName, render.output, options.printBits);
+
+    Result result{contender.name, item.name, measureRender(item, render),
+                  std::abs(render.lufs - options.targetLufs) < 0.25};
+    if (!result.matched)
+        std::printf(
+            "  WARNING %s on %s: reached %.2f LUFS, not %s (drive range exhausted). "
+            "Not a fair loudness match: compare it separately.\n",
+            contender.name.c_str(), item.name.c_str(), render.lufs, shortestNumber(options.targetLufs).c_str());
+    std::printf("  %-24s %-14s drive %+6.2f dB  LUFS %6.2f  TP %+.2f/%+.2f\n", item.name.c_str(),
+                contender.name.c_str(), render.driveDb, render.lufs, result.measurements.truePeak4x,
+                result.measurements.truePeak16x);
+    std::fflush(stdout);
+    return result;
+}
+
+int runShootout(const Options& options) {
+    const std::vector<Contender> contenders = loadContenders(options);
+    std::map<std::string, std::unique_ptr<oslhost::PluginFile>> plugins;
+    for (const Contender& contender : contenders)
+        if (!plugins.count(contender.plugin))
+            plugins[contender.plugin] = std::make_unique<oslhost::PluginFile>(contender.plugin);
+
+    std::vector<Result> results;
+    for (const CorpusItem& item : loadSignals(options)) {
+        writeSignal(options.outputDir + "/inputs", item.name, item.audio);
+        Stereo reference = item.audio;  // the unlimited input at the same loudness
+        reference.scale(dbToGain(options.targetLufs - integratedLufs(item.audio, kCorpusRate)));
+        writeSignal(options.outputDir + "/renders/_reference", item.name, reference);
+        for (const Contender& contender : contenders)
+            results.push_back(runContender(*plugins[contender.plugin], contender, item, options));
+    }
+    std::filesystem::create_directories(options.outputDir);
+    writeReport(options, results);
     return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    if (argc < 2) {
+        std::fprintf(stderr,
+                     "usage: osl_shootout config.json [--corpus globs...] [--target -9] [--out dir] [--subtype "
+                     "PCM_24] [--only names...] [--fixtures dir]\n");
+        return 1;
+    }
+    return runTool([&] { return runShootout(parseOptions(argc, argv)); });
 }

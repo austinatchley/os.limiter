@@ -1,79 +1,67 @@
-"""Plugin binary (VST3, hosted by osl_host_render) vs C++ engine (osl_render): bit-level parity of
-the wrapper's parameter mapping. Skips if the plugin hasn't been built (see plugin/CMakeLists.txt)."""
-import glob
-import os
+"""The plugin binary (VST3, hosted by osl_host_render) against the C++ engine (osl_render): the plugin's
+parameters must select the same engine settings.
+"""
 import subprocess
-import tempfile
 
 import numpy as np
 import pytest
-import soundfile as sf
 
 import measure as M
+from binaries import plugin_tool, plugin_vst3
 
-ROOT = M.ROOT
-
-HOST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_host_render_artefacts/*/osl_host_render*")) or [None])[0]
-VST3 = (glob.glob(os.path.join(ROOT, "plugin/build/OsLimiter_artefacts/*/VST3/os-limiter.vst3")) or [None])[0]
-ENGINE = os.path.join(ROOT, "cpp/build/osl_render")
-BASE = {"detector.type": "bass_aware", "smoother.order": "3", "release.type": "one_pole", "linker.min": "0.5", "linker.max": "1"}
-CASES = [
-    ([], {}),
-    (["Character=20"], {"character": "0.2"}),
-    (["Character=100"], {"character": "1"}),
-    (["Input=3", "Ceiling=-1"], {"input_gain_db": "3", "ceiling_db": "-1"}),
-    (["Stereo_Link=@0.5"], {"linker.min": "0", "linker.max": "0"}),
-    (["Stereo_Link=@1"], {"linker.min": "1", "linker.max": "1"}),
-    (["Dev:_Release=@0.5"], {"release.type": "dual"}),
-    (["Dev:_Release=@1"], {"release.type": "crest"}),
-    (["Dev:_Smoother=@0.6666667", "Character=80"], {"smoother.type": "smoothstep", "character": "0.8"}),
-    (["Dev:_Window=@0.3333333"], {"window.type": "none"}),                       # 4 choices since #21
-    (["Dev:_Window=@1", "Character=20"], {"window.lf_path": "1", "character": "0.2"}),   # LF tracked + LF path
-    (["Dev:_Detector=@1"], {"detector.type": "true_peak"}),                       # 45 samples latency
-    (["Dev:_TP_Stage=@1"], {"tp.type": "softclip_os"}),                           # 20
+CASES = [  # plugin parameters, the same as engine settings on top of the plugin's defaults
+    ([], []),
+    (["Character=20"], ["character=0.2"]),
+    (["Character=100"], ["character=1"]),
+    (["Input=3", "Ceiling=-1"], ["input_gain_db=3", "ceiling_db=-1"]),
+    (["Stereo_Link=@0.5"], ["linker.min=0", "linker.max=0"]),
+    (["Stereo_Link=@1"], ["linker.min=1", "linker.max=1"]),
+    (["Dev:_Release=@0.5"], ["release.type=dual"]),
+    (["Dev:_Release=@1"], ["release.type=crest"]),
+    (["Dev:_Smoother=@0.6666667", "Character=80"], ["smoother.type=smoothstep", "character=0.8"]),
+    (["Dev:_Window=@0.3333333"], ["window.type=none"]),
+    (["Dev:_Window=@1", "Character=20"], ["window.lf_path=1", "character=0.2"]),
+    (["Dev:_Detector=@1"], ["detector.type=true_peak"]),                            # latency 45 samples at 48 kHz
+    (["Dev:_TP_Stage=@1"], ["tp.type=softclip_os"]),                                # latency 55
     (["Dev:_Detector=@1", "Dev:_TP_Stage=@1", "Character=70"],
-     {"detector.type": "true_peak", "tp.type": "softclip_os", "character": "0.7"}),  # 30
+     ["detector.type=true_peak", "tp.type=softclip_os", "character=0.7"]),          # latency 65
 ]
 
 
-@pytest.mark.skipif(not (HOST and VST3 and os.path.exists(ENGINE)), reason="plugin/host/engine not built")
-@pytest.mark.parametrize("plug,eng", CASES, ids=lambda c: ",".join(c) if isinstance(c, list) else None)
-def test_plugin_matches_engine(plug, eng):
-    x = M.normalise(M.corpus_items(3.0), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
-    cfg = dict(BASE)
-    if "smoother.type" in eng:
-        cfg.pop("smoother.order")
-    cfg.update(eng)
-    args = sorted((f"{k}={v}" for k, v in cfg.items()), key=lambda s: 0 if ".type=" in s else 1)
-    with tempfile.TemporaryDirectory() as d:
-        sf.write(f"{d}/in.wav", x, M.FS, subtype="FLOAT")
-        subprocess.run([HOST, VST3, f"{d}/in.wav", f"{d}/p.wav", *plug], check=True, capture_output=True)
-        subprocess.run([ENGINE, f"{d}/in.wav", f"{d}/e.wav", *args], check=True, capture_output=True)
-        a, _ = sf.read(f"{d}/p.wav")
-        b, _ = sf.read(f"{d}/e.wav")
-    nd = 20 * np.log10(np.sqrt(np.mean((a - b) ** 2)) / np.sqrt(np.mean(b ** 2)) + 1e-30)
-    assert nd < -120, f"plugin/engine null only {nd:.1f} dB"
+@pytest.fixture(scope="module")
+def mix():
+    return M.normalise(M.corpus_items(3.0), M.CEILING_DB, 1.0)["mix_edm"][0]
 
 
-@pytest.mark.skipif(not (HOST and VST3), reason="plugin/host not built")
-@pytest.mark.parametrize("extra,db", [(["Output=-12"], -12), (["Gain_Match=@1"], -9), (["Output=-6", "Gain_Match=@1"], -15)],
-                         ids=lambda c: ",".join(c) if isinstance(c, list) else None)
-def test_output_and_gain_match_only_change_level(extra, db):
-    x = M.normalise(M.corpus_items(3.0), -0.6, 1.0)["mix_edm"][0].astype(np.float32)
-    with tempfile.TemporaryDirectory() as d:
-        sf.write(f"{d}/in.wav", x, M.FS, subtype="FLOAT")
-        for name, args in (("ref", []), ("out", extra)):
-            subprocess.run([HOST, VST3, f"{d}/in.wav", f"{d}/{name}.wav", "Input=9", *args], check=True, capture_output=True)
-        ref, _ = sf.read(f"{d}/ref.wav")
-        out, _ = sf.read(f"{d}/out.wav")
-    assert np.max(np.abs(ref)) > 0.8
-    assert np.max(np.abs(out - ref * 10 ** (db / 20))) < 1e-6
+@pytest.fixture
+def render_plugin(mix, tmp_path):
+    def render(*parameters):
+        source, output = tmp_path / "in.wav", tmp_path / "out.wav"
+        M.write_wav(source, mix)
+        M.run(plugin_tool("osl_host_render"), plugin_vst3(), source, output, *parameters)
+        return M.read_audio(output)
+    return render
 
 
-SELFTEST = (glob.glob(os.path.join(ROOT, "plugin/build/osl_plugin_selftest_artefacts/*/osl_plugin_selftest")) or [None])[0]
+@pytest.mark.parametrize("parameters,sets", CASES, ids=lambda values: ",".join(values) or "default")
+def test_plugin_matches_engine(parameters, sets, mix, render_plugin):
+    engine = M.render(mix, M.PLUGIN_DEFAULT + sets)
+    difference = render_plugin(*parameters) - engine
+    null = 10 * np.log10(np.mean(difference ** 2) / np.mean(engine ** 2) + 1e-30)
+    assert null < -120, f"null only {null:.1f} dB"
 
 
-@pytest.mark.skipif(SELFTEST is None, reason="osl_plugin_selftest not built")
-def test_presets_ab_state():
-    r = subprocess.run([SELFTEST], capture_output=True, text=True, timeout=120)
-    assert r.returncode == 0, r.stdout + r.stderr
+@pytest.mark.parametrize("parameters,change_db", [
+    (["Output=-12"], -12), (["Gain_Match=@1"], -9), (["Output=-6", "Gain_Match=@1"], -15),
+], ids=str)
+def test_output_and_gain_match_only_change_level(parameters, change_db, render_plugin):
+    reference = render_plugin("Input=9")
+    output = render_plugin("Input=9", *parameters)
+    assert np.max(np.abs(reference)) > 0.8
+    assert np.max(np.abs(output - reference * 10 ** (change_db / 20))) < 1e-6
+
+
+def test_presets_ab_state_and_output_stage():
+    """plugin/tools/SelfTest.cpp, on the real processor."""
+    result = subprocess.run([plugin_tool("osl_plugin_selftest")], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr

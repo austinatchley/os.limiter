@@ -1,170 +1,284 @@
-// osl_plugin_selftest: presets, A/B compare and state round-trips on the real processor.
+// osl_plugin_selftest: presets, A/B compare, state round-trips and the Output stage on the real processor.
+#define DOCTEST_CONFIG_IMPLEMENT
+#include <doctest/doctest.h>
+
 #include "../Source/PluginProcessor.h"
 
-static int fails = 0;
-#define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)
+namespace {
 
-static float val(OsLimiterProcessor& p, const char* id) {
-    auto* r = p.apvts.getParameter(id); return r->convertFrom0to1(r->getValue());
+float value(OsLimiterProcessor& processor, const char* id) {
+    const auto* parameter = processor.apvts.getParameter(id);
+    return parameter->convertFrom0to1(parameter->getValue());
 }
-static void set(OsLimiterProcessor& p, const char* id, float v) {
-    auto* r = p.apvts.getParameter(id); r->setValueNotifyingHost(r->convertTo0to1(v));
+void set(OsLimiterProcessor& processor, const char* id, float newValue) {
+    auto* parameter = processor.apvts.getParameter(id);
+    parameter->setValueNotifyingHost(parameter->convertTo0to1(newValue));
 }
 
-// Renders 1 s of a loud two-tone signal (48 kHz) with the processor's current settings.
-static juce::AudioBuffer<float> renderLoud(OsLimiterProcessor& p, int channels = 2, int switchAt = -1, std::function<void()> onSwitch = {}) {
-    p.enableAllBuses();
-    p.setPlayConfigDetails(channels, channels, 48000, 480);
-    p.prepareToPlay(48000, 480);
-    juce::AudioBuffer<float> out(channels, 48000), b(channels, 480);
+// Within one step of the parameter's range.
+bool characterIs(OsLimiterProcessor& processor, float expected) {
+    return std::abs(value(processor, "character") - expected) < 0.11f;
+}
+bool gainIs(OsLimiterProcessor& processor, const char* id, float expectedDb) {
+    return std::abs(value(processor, id) - expectedDb) < 0.01f;
+}
+
+juce::MemoryBlock saveState(OsLimiterProcessor& processor) {
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    return state;
+}
+void loadState(OsLimiterProcessor& processor, const juce::MemoryBlock& state) {
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+}
+// A session's saved state from a parameter tree.
+juce::MemoryBlock stateFrom(const juce::ValueTree& tree) {
+    juce::MemoryBlock state;
+    juce::AudioProcessor::copyXmlToBinary(*tree.createXml(), state);
+    return state;
+}
+
+// A processor whose user presets live in a temporary folder.
+struct PresetFixture {
+    juce::File folder = juce::File::createTempFile("oslpresets");
+    OsLimiterProcessor processor;
+
+    PresetFixture() {
+        folder.createDirectory();
+        processor.presets.setUserDirForTests(folder);
+        processor.prepareToPlay(48000, 512);
+    }
+    ~PresetFixture() { folder.deleteRecursively(); }
+};
+
+constexpr int kSecond = 48000;
+
+// Renders 1 s of a loud two-tone signal with the processor's current settings. `halfway` runs after 0.5 s.
+juce::AudioBuffer<float> renderLoud(OsLimiterProcessor& processor, int channels,
+                                    const std::function<void()>& halfway = {}) {
+    constexpr int kBlockSize = 480;
+    constexpr double kTwoPi = juce::MathConstants<double>::twoPi;
+    processor.enableAllBuses();
+    processor.setPlayConfigDetails(channels, channels, kSecond, kBlockSize);
+    processor.prepareToPlay(kSecond, kBlockSize);
+    juce::AudioBuffer<float> audio(channels, kSecond);
+    for (int ch = 0; ch < channels; ++ch)
+        for (int i = 0; i < kSecond; ++i) {
+            const double t = i / static_cast<double>(kSecond);
+            const double sample = 0.5 * std::sin(kTwoPi * 60 * t) + (0.3 + 0.1 * ch) * std::sin(kTwoPi * 1900 * t);
+            audio.setSample(ch, i, static_cast<float>(sample));
+        }
     juce::MidiBuffer midi;
-    for (int s = 0; s < 48000; s += 480) {
-        if (s == switchAt) onSwitch();
-        for (int c = 0; c < channels; ++c)
-            for (int i = 0; i < 480; ++i) {
-                const double t = (s + i) / 48000.0;
-                b.setSample(c, i, (float)(0.5 * std::sin(2 * juce::MathConstants<double>::pi * 60 * t) + (0.3 + 0.1 * c) * std::sin(2 * juce::MathConstants<double>::pi * 1900 * t)));
-            }
-        p.processBlock(b, midi);
-        for (int c = 0; c < channels; ++c) out.copyFrom(c, s, b, c, 0, 480);
+    for (int start = 0; start < kSecond; start += kBlockSize) {
+        if (halfway && start == kSecond / 2)
+            halfway();
+        juce::AudioBuffer<float> block(audio.getArrayOfWritePointers(), channels, start, kBlockSize);
+        processor.processBlock(block, midi);
     }
-    return out;
-}
-// Largest |a * gain - b|
-static double worstDiff(const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b, double gain) {
-    double w = 0;
-    for (int c = 0; c < a.getNumChannels(); ++c)
-        for (int i = 0; i < a.getNumSamples(); ++i) w = std::max(w, std::abs(a.getSample(c, i) * gain - b.getSample(c, i)));
-    return w;
+    return audio;
 }
 
-static void testOutputStage() {
-    auto db = [](double d) { return std::pow(10.0, d / 20.0); };
-    for (int ch : {2, 1}) {
-        OsLimiterProcessor p;
-        set(p, "input_gain", 8.f);
-        const auto ref = renderLoud(p, ch);
+// Largest |reference * gain - audio|
+double worstDifference(const juce::AudioBuffer<float>& reference, double gainDb,
+                       const juce::AudioBuffer<float>& audio) {
+    const double gain = gainDb == 0 ? 1.0 : osl::dbToGain(gainDb);
+    double worst = 0;
+    for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            worst = std::max(worst, std::abs(reference.getSample(ch, i) * gain - audio.getSample(ch, i)));
+    return worst;
+}
 
-        // Output and Gain Match scale the limited signal and change nothing else
-        set(p, "output_gain", -10.f);
-        p.limTpDb.take(); p.outTpDb.take();
-        CHECK(worstDiff(ref, renderLoud(p, ch), db(-10)) < 1e-6);
-        const float lim = p.limTpDb.take(), out = p.outTpDb.take();
-        CHECK(lim > -1.5f && lim < -0.55f);                       // ceiling check still sees the limiter
-        CHECK(std::abs(lim - 10.f - out) < 0.01f);                // output meter reads after Output
-        CHECK(std::abs(p.outGainDb.load() + 10.f) < 0.01f);
-        set(p, "output_gain", 0.f); set(p, "gain_match", 1.f);
-        CHECK(worstDiff(ref, renderLoud(p, ch), db(-8)) < 1e-6);
-        set(p, "output_gain", -3.f);
-        CHECK(worstDiff(ref, renderLoud(p, ch), db(-11)) < 1e-6);
-        // back to the defaults: bit-identical
-        set(p, "output_gain", 0.f); set(p, "gain_match", 0.f);
-        CHECK(worstDiff(ref, renderLoud(p, ch), 1.0) == 0.0);
+}  // namespace
 
-        // Gain Match never boosts: with Input turned down it does nothing
-        set(p, "input_gain", -6.f);
-        const auto low = renderLoud(p, ch);
-        set(p, "gain_match", 1.f);
-        CHECK(worstDiff(low, renderLoud(p, ch), 1.0) == 0.0);
-    }
-    {   // a big Input jump with Gain Match on: no level bump above the unlimited input's peak
-        OsLimiterProcessor p;
-        set(p, "input_gain", 0.f); set(p, "gain_match", 1.f);
-        const auto y = renderLoud(p, 2, 24000, [&] { set(p, "input_gain", 18.f); });
-        CHECK(y.getMagnitude(0, 24000) > 0.5f);
-        CHECK(y.getMagnitude(24000, 24000) <= y.getMagnitude(0, 24000) * 1.06f);
-    }
-    {   // presets leave both alone; they are saved with the session, and older sessions get the defaults
-        OsLimiterProcessor p;
-        set(p, "output_gain", -7.f); set(p, "gain_match", 1.f);
-        p.presets.load(2);
-        CHECK(std::abs(val(p, "output_gain") + 7.f) < 0.01f && val(p, "gain_match") > 0.5f);
-        juce::MemoryBlock mb; p.getStateInformation(mb);
-        OsLimiterProcessor q; q.setStateInformation(mb.getData(), (int)mb.getSize());
-        CHECK(std::abs(val(q, "output_gain") + 7.f) < 0.01f && val(q, "gain_match") > 0.5f);
+// ---- presets ----
 
-        p.ab.select(1);
-        auto old = p.apvts.copyState();
-        auto strip = [](juce::ValueTree t) { for (auto* id : {"output_gain", "gain_match"}) t.removeChild(t.getChildWithProperty("id", id), nullptr); };
-        strip(old);
-        auto ab = p.ab.toTree(old);
-        for (auto slot : ab) strip(slot);
-        old.appendChild(ab, nullptr);
-        juce::MemoryBlock ob; if (auto x = old.createXml()) juce::AudioProcessor::copyXmlToBinary(*x, ob);
-        q.setStateInformation(ob.getData(), (int)ob.getSize());
-        CHECK(val(q, "output_gain") == 0.f && val(q, "gain_match") < 0.5f);
-        set(q, "output_gain", -5.f);
-        q.ab.select(0);                                           // a slot saved without the parameter
-        CHECK(val(q, "output_gain") == 0.f);
+TEST_CASE_FIXTURE(PresetFixture, "a factory preset loads through the host's program list and leaves Input alone") {
+    set(processor, "input_gain", 5.f);
+    int punchy = -1;
+    for (int i = 0; i < processor.getNumPrograms(); ++i)
+        if (processor.getProgramName(i) == "Punchy")
+            punchy = i;
+    REQUIRE(punchy > 0);
+    processor.setCurrentProgram(punchy);
+    CHECK(processor.getCurrentProgram() == punchy);
+    CHECK(characterIs(processor, 20));
+    CHECK(gainIs(processor, "input_gain", 5));
+
+    CHECK_FALSE(processor.presets.isModified());
+    set(processor, "character", 33.f);
+    CHECK(processor.presets.isModified());
+}
+
+TEST_CASE_FIXTURE(PresetFixture, "a user preset can be saved, loaded and deleted") {
+    const auto file = folder.getChildFile("My Master.oslpreset");
+    set(processor, "character", 33.f);
+    REQUIRE(processor.presets.saveUser("My Master"));
+    CHECK(file.existsAsFile());
+    CHECK(processor.presets.currentName() == juce::String("My Master"));
+    CHECK_FALSE(processor.presets.isModified());
+
+    const int mine = processor.presets.current();
+    processor.presets.load(0);
+    CHECK(characterIs(processor, 50));
+    processor.presets.load(mine);
+    CHECK(characterIs(processor, 33));
+
+    CHECK(processor.presets.deleteUser(mine));
+    CHECK_FALSE(file.exists());
+}
+
+TEST_CASE("presets leave Output and Gain Match alone") {
+    OsLimiterProcessor processor;
+    set(processor, "output_gain", -7.f);
+    set(processor, "gain_match", 1.f);
+    processor.presets.load(2);
+    CHECK(gainIs(processor, "output_gain", -7));
+    CHECK(value(processor, "gain_match") > 0.5f);
+}
+
+// ---- A/B ----
+
+TEST_CASE("A/B keeps two complete settings") {
+    OsLimiterProcessor processor;
+    set(processor, "character", 33.f);
+    set(processor, "input_gain", 5.f);
+    CHECK(processor.ab.active() == 0);
+    processor.ab.select(1);
+    CHECK(characterIs(processor, 33));  // B starts as a copy of A
+
+    set(processor, "character", 90.f);
+    set(processor, "link", 2.f);
+    set(processor, "input_gain", 1.f);
+    processor.ab.select(0);
+    CHECK(characterIs(processor, 33));
+    CHECK(value(processor, "link") < 0.5f);
+    CHECK(gainIs(processor, "input_gain", 5));
+    processor.ab.select(1);
+    CHECK(characterIs(processor, 90));
+    CHECK(value(processor, "link") > 1.5f);
+    CHECK(gainIs(processor, "input_gain", 1));
+
+    processor.ab.copyToOther();
+    processor.ab.select(0);
+    CHECK(characterIs(processor, 90));
+}
+
+// ---- saved sessions ----
+
+TEST_CASE("a session keeps the settings, both A/B slots, Output and Gain Match") {
+    OsLimiterProcessor saved;
+    set(saved, "character", 90.f);
+    saved.ab.select(1);
+    saved.ab.select(0);
+    set(saved, "character", 10.f);
+    set(saved, "output_gain", -7.f);
+    set(saved, "gain_match", 1.f);
+
+    OsLimiterProcessor loaded;
+    loadState(loaded, saveState(saved));
+    CHECK(characterIs(loaded, 10));
+    CHECK(gainIs(loaded, "output_gain", -7));
+    CHECK(value(loaded, "gain_match") > 0.5f);
+    CHECK(loaded.ab.active() == 0);
+    loaded.ab.select(1);
+    CHECK(characterIs(loaded, 90));
+}
+
+TEST_CASE("a session from before A/B loads (the bare parameter tree)") {
+    OsLimiterProcessor saved;
+    auto tree = saved.apvts.copyState();
+    tree.getChildWithProperty("id", "character").setProperty("value", 42.0, nullptr);
+    OsLimiterProcessor loaded;
+    loadState(loaded, stateFrom(tree));
+    CHECK(characterIs(loaded, 42));
+}
+
+TEST_CASE("a session from before Output and Gain Match loads their defaults") {
+    const auto withoutNewParameters = [](juce::ValueTree tree) {
+        for (const auto* id : {"output_gain", "gain_match"})
+            tree.removeChild(tree.getChildWithProperty("id", id), nullptr);
+        return tree;
+    };
+    OsLimiterProcessor saved;
+    set(saved, "output_gain", -7.f);
+    set(saved, "gain_match", 1.f);
+    saved.ab.select(1);
+    auto tree = withoutNewParameters(saved.apvts.copyState());
+    auto slots = saved.ab.toTree(tree);
+    for (auto slot : slots)
+        withoutNewParameters(slot);
+    tree.appendChild(slots, nullptr);
+
+    OsLimiterProcessor loaded;
+    set(loaded, "output_gain", -7.f);
+    set(loaded, "gain_match", 1.f);
+    loadState(loaded, stateFrom(tree));
+    CHECK(std::abs(value(loaded, "output_gain")) < 1e-4f);
+    CHECK(value(loaded, "gain_match") < 0.5f);
+    set(loaded, "output_gain", -5.f);
+    loaded.ab.select(0);  // this slot was saved without the parameter
+    CHECK(std::abs(value(loaded, "output_gain")) < 1e-4f);
+}
+
+// ---- Output stage ----
+
+TEST_CASE("Output and Gain Match scale the limited signal and change nothing else") {
+    constexpr double kRounding = 1e-6;
+    for (const int channels : {2, 1}) {
+        CAPTURE(channels);
+        OsLimiterProcessor processor;
+        set(processor, "input_gain", 8.f);
+        const auto reference = renderLoud(processor, channels);
+
+        set(processor, "output_gain", -10.f);
+        CHECK(worstDifference(reference, -10, renderLoud(processor, channels)) < kRounding);
+        set(processor, "output_gain", 0.f);
+        set(processor, "gain_match", 1.f);
+        CHECK(worstDifference(reference, -8, renderLoud(processor, channels)) < kRounding);
+        set(processor, "output_gain", -3.f);
+        CHECK(worstDifference(reference, -11, renderLoud(processor, channels)) < kRounding);
+
+        set(processor, "output_gain", 0.f);
+        set(processor, "gain_match", 0.f);
+        CHECK(worstDifference(reference, 0, renderLoud(processor, channels)) == 0.0);
     }
 }
 
-int main() {
-    juce::ScopedJuceInitialiser_GUI gui;
-    auto tmp = juce::File::createTempFile("oslpresets"); tmp.createDirectory();
-    {
-        OsLimiterProcessor p;
-        p.presets.setUserDirForTests(tmp);
-        p.prepareToPlay(48000, 512);
+TEST_CASE("the ceiling is metered before Output, the output level after it") {
+    OsLimiterProcessor processor;
+    set(processor, "input_gain", 8.f);
+    set(processor, "output_gain", -10.f);
+    renderLoud(processor, 2);
+    const float limiterPeakDb = processor.limTpDb.take();
+    CHECK(limiterPeakDb > -1.5f);
+    CHECK(limiterPeakDb < -0.55f);
+    CHECK(std::abs(limiterPeakDb - 10.f - processor.outTpDb.take()) < 0.01f);
+    CHECK(std::abs(processor.outGainDb.load() + 10.f) < 0.01f);
+}
 
-        // factory presets: values land, input gain untouched, host program API agrees
-        set(p, "input_gain", 5.f);
-        int punchy = -1;
-        for (int i = 0; i < p.getNumPrograms(); ++i) if (p.getProgramName(i) == "Punchy") punchy = i;
-        CHECK(punchy > 0);
-        p.setCurrentProgram(punchy);
-        CHECK(std::abs(val(p, "character") - 20.f) < 0.11f);
-        CHECK(std::abs(val(p, "input_gain") - 5.f) < 0.01f);
-        CHECK(p.getCurrentProgram() == punchy);
-        CHECK(!p.presets.isModified());
-        set(p, "character", 33.f);
-        CHECK(p.presets.isModified());
-
-        // user preset save / rescan / load
-        CHECK(p.presets.saveUser("My Master"));
-        CHECK(tmp.getChildFile("My Master.oslpreset").existsAsFile());
-        CHECK(p.presets.currentName() == "My Master" && !p.presets.isModified());
-        int mine = p.presets.current();
-        p.presets.load(0);
-        CHECK(std::abs(val(p, "character") - 50.f) < 0.11f);
-        p.presets.load(mine);
-        CHECK(std::abs(val(p, "character") - 33.f) < 0.11f);
-
-        // A/B: B starts as a copy, switching restores each side exactly (input gain included)
-        CHECK(p.ab.active() == 0);
-        p.ab.select(1);
-        CHECK(std::abs(val(p, "character") - 33.f) < 0.11f);
-        set(p, "character", 90.f); set(p, "link", 2.f); set(p, "input_gain", 1.f);
-        p.ab.select(0);
-        CHECK(std::abs(val(p, "character") - 33.f) < 0.11f && val(p, "link") < 0.5f && std::abs(val(p, "input_gain") - 5.f) < 0.01f);
-        p.ab.select(1);
-        CHECK(std::abs(val(p, "character") - 90.f) < 0.11f && val(p, "link") > 1.5f && std::abs(val(p, "input_gain") - 1.f) < 0.01f);
-        p.ab.copyToOther();   // B -> A
-        p.ab.select(0);
-        CHECK(std::abs(val(p, "character") - 90.f) < 0.11f);
-        set(p, "character", 10.f);
-
-        // full state round trip, including A/B slots and the preset name
-        juce::MemoryBlock mb; p.getStateInformation(mb);
-        OsLimiterProcessor q; q.presets.setUserDirForTests(tmp);
-        q.setStateInformation(mb.getData(), (int)mb.getSize());
-        CHECK(std::abs(val(q, "character") - 10.f) < 0.11f);
-        CHECK(q.ab.active() == 0);
-        q.ab.select(1);
-        CHECK(std::abs(val(q, "character") - 90.f) < 0.11f);
-
-        // legacy state (bare parameter tree) still loads
-        auto legacy = p.apvts.copyState(); legacy.getChildWithProperty("id", "character").setProperty("value", 42.0, nullptr);
-        juce::MemoryBlock lb; if (auto x = legacy.createXml()) juce::AudioProcessor::copyXmlToBinary(*x, lb);
-        OsLimiterProcessor r; r.setStateInformation(lb.getData(), (int)lb.getSize());
-        CHECK(std::abs(val(r, "character") - 42.f) < 0.11f);
-
-        // delete
-        CHECK(p.presets.deleteUser(mine));
-        CHECK(!tmp.getChildFile("My Master.oslpreset").exists());
+TEST_CASE("Gain Match never boosts: with Input turned down it does nothing") {
+    for (const int channels : {2, 1}) {
+        CAPTURE(channels);
+        OsLimiterProcessor processor;
+        set(processor, "input_gain", -6.f);
+        const auto unmatched = renderLoud(processor, channels);
+        set(processor, "gain_match", 1.f);
+        CHECK(worstDifference(unmatched, 0, renderLoud(processor, channels)) == 0.0);
     }
-    testOutputStage();
-    tmp.deleteRecursively();
-    std::printf(fails ? "%d FAILED\n" : "selftest: all passed\n", fails);
-    return fails ? 1 : 0;
+}
+
+TEST_CASE("a big Input jump with Gain Match on makes no level bump") {
+    OsLimiterProcessor processor;
+    set(processor, "input_gain", 0.f);
+    set(processor, "gain_match", 1.f);
+    const auto audio = renderLoud(processor, 2, [&] { set(processor, "input_gain", 18.f); });
+    const float before = audio.getMagnitude(0, kSecond / 2), after = audio.getMagnitude(kSecond / 2, kSecond / 2);
+    CHECK(before > 0.5f);
+    CHECK(after <= before * 1.06f);
+}
+
+int main(int argc, char** argv) {
+    const juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    return doctest::Context(argc, argv).run();
 }

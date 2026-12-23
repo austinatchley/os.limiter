@@ -6,20 +6,27 @@ loudness. Nothing here implements the limiter.
 """
 import json
 import os
+import re
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 
 import numpy as np
+import pyebur128
 import soundfile as sf
 from scipy import signal
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FS = 48000
+from binaries import ROOT, engine_tool
+from signals import FS, faded, sine_squared_ramp
+
 CORPUS = os.path.join(ROOT, "fixtures", "corpus")
-BUILD = os.path.join(ROOT, "cpp", "build")
-RENDER = os.path.join(BUILD, "osl_render")
-PROCESS = os.path.join(BUILD, "osl_process")
-METER = os.path.join(BUILD, "osl_meter")
+
+CEILING_DB = -0.6      # the engine's default
+
+# The settings the plugin starts with (PluginProcessor::buildConfig). Settings added after them win.
+PLUGIN_DEFAULT = ["detector.type=bass_aware", "linker.type=correlation", "linker.min=0.5", "linker.max=1.0",
+                  "window.type=lf_tracked", "release.type=one_pole", "smoother.type=cascade", "smoother.order=3"]
 
 
 def db(x):
@@ -56,40 +63,72 @@ def normalise(items, ceiling_db=-0.6, over_db=2.0):
     """10 ms fades at both ends, then sample peak at ceiling + over."""
     target = 10 ** ((ceiling_db + over_db) / 20)
     out = {}
-    for k, (x, m) in items.items():
-        f = int(0.01 * FS)
-        ramp = np.sin(np.linspace(0, np.pi / 2, f)) ** 2
-        x = x.copy()
-        x[:f] *= ramp[:, None]
-        x[-f:] *= ramp[::-1, None]
-        pk = np.abs(x).max()
-        out[k] = (x * (target / pk if pk > 0 else 1.0), m)
+    for name, (x, meta) in items.items():
+        x = faded(x, sine_squared_ramp(0.01))
+        peak = np.abs(x).max()
+        out[name] = (x * (target / peak if peak > 0 else 1.0), meta)
     return out
+
+
+def resampled(x, fs):
+    """A 48 kHz signal at another rate."""
+    ratio = Fraction(fs, FS)
+    return x if ratio == 1 else signal.resample_poly(x, ratio.numerator, ratio.denominator, axis=0)
+
+
+# ---- files and programs ---------------------------------------------------------------------------
+
+def write_wav(path, x, fs=FS):
+    """32-bit float."""
+    sf.write(str(path), np.asarray(x, dtype=np.float32), fs, subtype="FLOAT")
+
+
+def read_audio(path):
+    return sf.read(str(path), always_2d=True)[0]
+
+
+def run(*command):
+    """Runs a program from the repo root; raises if it fails."""
+    return subprocess.run([str(c) for c in command], cwd=ROOT, check=True, capture_output=True, text=True)
+
+
+def in_parallel(function, jobs):
+    """[function(job) for job in jobs], in threads: the work is in other processes and in numpy.
+    The workers of pytest-xdist share the CPUs."""
+    workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // workers)) as pool:
+        return list(pool.map(function, jobs))
 
 
 # ---- rendering ----------------------------------------------------------------------------------
 
-def render(x, sets=(), fs=FS, gr=False):
-    """Process `x` ([n] or [n, 2]) with the C++ engine (osl_process, float output, latency-compensated).
-    `sets` are key=value overrides as in `--set`. Returns y [n, 2], plus with gr=True the traces
-    (gr [n, 2] stage-1 reduction in dB, tp [n] TP-stage reduction in dB, both >= 0)."""
-    x = np.asarray(x, dtype=np.float64)
-    if x.ndim == 1:
-        x = x[:, None]
-    with tempfile.TemporaryDirectory() as d:
-        i, o, g = (os.path.join(d, f) for f in ("in.wav", "out.wav", "gr.wav"))
-        sf.write(i, x.astype(np.float32), fs, subtype="FLOAT")
-        cmd = [PROCESS, i, o, "--bits", "32"]
-        for s in sets:
-            cmd += ["--set", s]
-        if gr:
-            cmd += ["--gr", g]
-        subprocess.run(cmd, check=True, capture_output=True)
-        y, _ = sf.read(o, always_2d=True)
-        if not gr:
-            return y
-        t, _ = sf.read(g, always_2d=True)
-        return y, -t[:, :2], -t[:, 2]
+def _render(x, sets, fs, block):
+    with tempfile.TemporaryDirectory() as folder:
+        source, output = os.path.join(folder, "in.wav"), os.path.join(folder, "out.wav")
+        write_wav(source, x, fs)
+        log = run(engine_tool("osl_render"), source, output, "--block", block, *sets).stderr
+        return read_audio(output), log
+
+
+def render(x, sets=(), fs=FS, block=512):
+    """`x` ([n] or [n, 2]) through the C++ engine, lined up with the input: [n, 2].
+    `sets` are key=value settings on top of the engine's defaults."""
+    return _render(x, sets, fs, block)[0]
+
+
+def realtime_factor(x, sets=(), fs=FS):
+    return float(re.search(r"realtime x(\d+)", _render(x, sets, fs, 512)[1]).group(1))
+
+
+def render_with_traces(x, sets=(), fs=FS):
+    """(output [n, 2], stage-1 gain reduction [n, 2], TP-stage gain reduction [n]); reductions in dB, >= 0."""
+    with tempfile.TemporaryDirectory() as folder:
+        source, output, traces = (os.path.join(folder, f) for f in ("in.wav", "out.wav", "gr.wav"))
+        write_wav(source, x, fs)
+        settings = [argument for setting in sets for argument in ("--set", setting)]
+        run(engine_tool("osl_process"), source, output, "--bits", 32, "--gr", traces, *settings)
+        reduction = -read_audio(traces)
+        return read_audio(output), reduction[:, :2], reduction[:, 2]
 
 
 # ---- measurements -------------------------------------------------------------------------------
@@ -107,24 +146,36 @@ def true_peak_ref_db(x, os_=16):
     return float(db(m))
 
 
-def osl_meter(x, fs=FS):
-    """The plugin's C++ meters: (integrated LUFS, momentary, short-term, 4x true peak dBTP)."""
-    with tempfile.TemporaryDirectory() as d:
-        p = os.path.join(d, "x.wav")
-        sf.write(p, np.asarray(x, dtype=np.float32), fs, subtype="FLOAT")
-        m, s, i, tp = (float(v) for v in subprocess.check_output([METER, p]).split())
-    return i, m, s, tp
+class MeterReading:
+    """What the plugin's C++ meters show at the end of a file, and with trace=True every 10 ms."""
+
+    def __init__(self, x, fs=FS, trace=False):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "x.wav")
+            write_wav(path, x, fs)
+            lines = run(engine_tool("osl_meter"), path, *(["--trace"] if trace else [])).stdout.splitlines()
+        self.momentary, self.short_term, self.integrated, self.true_peak = map(float, lines[-1].split())
+        if trace:
+            steps = np.array([[float(v) for v in line.split()] for line in lines[:-1]])
+            self.time, self.momentary_trace, self.short_term_trace = steps.T
+
+
+def true_peak_4x_db(x, fs=FS):
+    """The plugin's 4x true-peak meter (the same interpolator as the TP stage)."""
+    return MeterReading(x, fs).true_peak
+
+
+def libebur128_loudness(x, fs=FS):
+    """(integrated, momentary, short-term) LUFS of [n, 2] from libebur128, an independent implementation."""
+    mode = pyebur128.MeasurementMode
+    state = pyebur128.R128State(2, fs, mode.MODE_I | mode.MODE_M | mode.MODE_S)
+    state.add_frames(np.ascontiguousarray(x, dtype=np.float64).ravel(), len(x))
+    return (pyebur128.get_loudness_global(state), pyebur128.get_loudness_momentary(state),
+            pyebur128.get_loudness_shortterm(state))
 
 
 def lufs_i(x, fs=FS):
-    """Integrated loudness from libebur128 (pyebur128)."""
-    import pyebur128 as E
-    x = np.asarray(x, dtype=np.float64)
-    if x.ndim == 1:
-        x = x[:, None]
-    m = E.R128State(x.shape[1], fs, E.MeasurementMode.MODE_I)
-    m.add_frames(np.ascontiguousarray(x).ravel(), len(x))
-    return E.get_loudness_global(m)
+    return libebur128_loudness(x, fs)[0]
 
 
 # ---- stored-render fingerprints -------------------------------------------------------------------

@@ -8,6 +8,15 @@ on:
   workflow_dispatch:
 
 jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: clang-format (.clang-format; the version matters)
+        run: |
+          pipx install clang-format==20.1.8
+          git ls-files '*.h' '*.cpp' ':!cpp/third_party' | xargs clang-format --dry-run --Werror
   strict-clang:
     # Same strict set as the GCC build below, with clang, whose -Wconversion includes -Wsign-conversion.
     runs-on: ubuntu-24.04
@@ -35,14 +44,13 @@ jobs:
       - name: osl_tests under ASan + UBSan
         run: |
           cmake -S cpp -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_SANITIZE=ON
-          cmake --build build-asan --parallel --target osl_tests osl_render
+          cmake --build build-asan --parallel --target osl_tests osl_render osl_bench
           build-asan/osl_tests
       - name: Every component variant on a corpus mix under ASan + UBSan
         run: |
-          for s in "" detector.type=true_peak detector.type=slope_predict tp.type=softclip_os tp.type=hard_clip \
-                   release.type=crest release.type=dual smoother.type=slew_jerk smoother.type=smoothstep \
-                   window.type=note window.type=fixed linker.type=mid_weighted; do
-            build-asan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $s
+          settings=$(build-asan/osl_bench settings)
+          for setting in "" $settings; do
+            build-asan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $setting
           done
 
   plugin-sanitizers:
@@ -85,16 +93,12 @@ jobs:
       - name: Build with -fsanitize=realtime
         run: |
           cmake -S cpp -B build-rtsan -G Ninja -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSL_RTSAN=ON
-          cmake --build build-rtsan --parallel --target osl_tests osl_render osl_rtsan_selfcheck
+          cmake --build build-rtsan --parallel --target osl_tests osl_render osl_bench osl_rtsan_selfcheck
       - name: osl_tests and the self-check under RealtimeSanitizer
         run: ctest --test-dir build-rtsan -R "osl_tests|rtsan_selfcheck" --output-on-failure
       - name: Every component variant on a corpus mix under RealtimeSanitizer
         run: |
-          for s in "" detector.type=true_peak detector.type=slope_predict detector.type=bass_aware \
-                   tp.type=softclip_os tp.type=hard_clip tp.type=none \
-                   release.type=crest release.type=dual release.type=one_pole \
-                   smoother.type=slew_jerk smoother.type=smoothstep smoother.type=raised_cosine smoother.type=none \
-                   window.type=note window.type=fixed window.type=none linker.type=mid_weighted linker.type=dual_mono \
-                   linker.type=fixed; do
-            build-rtsan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $s
+          settings=$(build-rtsan/osl_bench settings)
+          for setting in "" $settings; do
+            build-rtsan/osl_render fixtures/corpus/mix_edm.wav /tmp/out.wav input_gain_db=12 $setting
           done

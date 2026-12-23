@@ -13,150 +13,182 @@
 // --check fails (exit 1) when a component's share exceeds stored x --tolerance + --slack, or when the
 // default chain runs slower than --min-rt x realtime. Getting faster never fails.
 // Regenerate the stored file after an intended change: osl_cpubench --write fixtures/expected/cpu.json
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <cstring>
-#include <fstream>
-#include <iostream>
-#include <map>
+#include <numeric>
 
-#include "osl/Offline.h"
+#include "osl/offline/CommandLine.h"
+#include "osl/offline/Presets.h"
+#include "osl/offline/Render.h"
+#include "osl/offline/Text.h"
 
 using namespace osl;
 
 namespace {
 
-const char* const kSlotNames[] = {"input", "detector", "linker", "window", "release", "smoother", "tp"};
-constexpr int kN = Limiter::kSlotTimes;
+struct Options {
+    std::string audioPath = "fixtures/corpus/mix_edm.wav";
+    std::string presetPath = "presets/recommended.json";
+    std::string writePath, checkPath;
+    int repetitions = 7;
+    double tolerance = 1.5, slack = 0.02, minRealtime = 10;
+};
 
-struct Timing { double total; double slot[kN]; };   // seconds, best of reps (each slot separately)
+Options parseOptions(int argc, char** argv) {
+    Options options;
+    Arguments args(argc, argv, 1);
+    while (!args.done()) {
+        const std::string option = args.next();
+        if (option == "--audio")
+            options.audioPath = args.value();
+        else if (option == "--preset")
+            options.presetPath = args.value();
+        else if (option == "--reps")
+            options.repetitions = args.integer();
+        else if (option == "--write")
+            options.writePath = args.value();
+        else if (option == "--check")
+            options.checkPath = args.value();
+        else if (option == "--tolerance")
+            options.tolerance = args.number();
+        else if (option == "--slack")
+            options.slack = args.number();
+        else if (option == "--min-rt")
+            options.minRealtime = args.number();
+        else
+            args.unknown();
+    }
+    if (options.repetitions < 1)
+        throw std::runtime_error("--reps must be at least 1");
+    return options;
+}
 
-Timing timeChain(const Config& cfg, const Wav& in, int reps) {
-    const size_t ch = static_cast<size_t>(in.ch), n = in.d.size() / ch;
-    std::vector<float> L0(n), R0(n);
-    for (size_t i = 0; i < n; ++i) { L0[i] = in.d[i * ch]; R0[i] = in.d[i * ch + (ch > 1 ? 1 : 0)]; }
-    Timing best{1e30, {}};
-    for (double& v : best.slot) v = 1e30;
-    const int block = 512;
-    for (int r = 0; r < reps; ++r) {
-        std::vector<float> L = L0, R = R0;
-        Limiter lim;
-        lim.prepare(in.fs, block, cfg);
-        lim.resetSlotNs();
-        auto t0 = std::chrono::steady_clock::now();
-        for (size_t s = 0; s < n; s += block) {
-            int m = static_cast<int>(std::min<size_t>(block, n - s));
-            lim.process(&L[s], &R[s], m);
-        }
-        best.total = std::min(best.total, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-        for (int k = 0; k < kN; ++k) best.slot[k] = std::min(best.slot[k], lim.slotNs()[k] * 1e-9);
+// Seconds per part of Limiter::process, best of all repetitions (each part separately).
+struct Timing {
+    double total = 1e30;
+    double part[Limiter::kSlotTimes];
+
+    // Part 0 is the input gain; the slots follow in the order of the chain.
+    double slot(const std::string& name) const {
+        const auto found = std::find(std::begin(kSlots), std::end(kSlots), name);
+        return part[1 + (found - std::begin(kSlots))];
+    }
+};
+
+Timing timeChain(const Config& config, const Stereo& audio, double fs, int repetitions) {
+    constexpr int kBlockSize = 512;
+    Timing best;
+    std::fill(std::begin(best.part), std::end(best.part), 1e30);
+    for (int repetition = 0; repetition < repetitions; ++repetition) {
+        std::vector<float> left = toFloat(audio.left), right = toFloat(audio.right);
+        Limiter limiter;
+        limiter.prepare(fs, kBlockSize, config);
+        const auto start = std::chrono::steady_clock::now();
+        processInBlocks(limiter, left, right, kBlockSize);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+        best.total = std::min(best.total, elapsed.count());
+        for (int k = 0; k < Limiter::kSlotTimes; ++k)
+            best.part[k] = std::min(best.part[k], limiter.slotNs()[k] * 1e-9);
     }
     return best;
 }
 
-int slotIndex(const std::string& slot) {
-    for (int k = 0; k < kN; ++k) if (slot == kSlotNames[k]) return k;
-    return -1;
+struct Cost {
+    std::string label;  // "input" or "slot=component"
+    double share;       // of the default chain's time
+};
+
+struct Report {
+    double realtimeFactor = 0;  // of the default chain
+    std::vector<Cost> costs;
+};
+
+// Times every component in its slot of the default chain and prints the table.
+Report measureCosts(const Options& options) {
+    double sampleRate = 0;
+    const Stereo audio = readStereo(options.audioPath, &sampleRate);
+    const double seconds = static_cast<double>(audio.frames()) / sampleRate;
+    const double nsPerSample = 1e9 / static_cast<double>(audio.frames());
+    Config defaults;
+    mergePresetFile(defaults, options.presetPath);
+    defaults.inputGainDb = 12;
+
+    const Timing chain = timeChain(defaults, audio, sampleRate, options.repetitions);
+    Report report;
+    report.realtimeFactor = seconds / chain.total;
+    std::printf("Default chain: x%.0f realtime\n\n", report.realtimeFactor);
+    std::printf("| slot | component | share of the default chain | ns per sample |\n|---|---|---|---|\n");
+    const auto add = [&](const std::string& label, const std::string& slot, const std::string& name, double time) {
+        report.costs.push_back({label, time / chain.total});
+        std::printf("| %s | %s | %.1f %% | %.1f |\n", slot.c_str(), name.c_str(), 100 * time / chain.total,
+                    time * nsPerSample);
+    };
+    add("input", "input", "gain", chain.part[0]);
+    for (const ComponentInfo& component : allComponents()) {
+        const std::string label = component.slot + "=" + component.name;
+        Config config = defaults;
+        SlotConfig* slot = config.slot(component.slot);
+        if (slot->type == component.name) {
+            add(label, component.slot, component.name + " (default)", chain.slot(component.slot));
+        } else {
+            slot->setType(component.name);
+            const Timing swapped = timeChain(config, audio, sampleRate, options.repetitions);
+            add(label, component.slot, component.name, swapped.slot(component.slot));
+        }
+    }
+    return report;
+}
+
+void writeReport(const std::string& path, const Report& report) {
+    std::ofstream file(path);
+    if (!file)
+        throw std::runtime_error("cannot write " + path);
+    file << "{\n \"_doc\": \"osl_cpubench: time each component takes in its slot of the plugin default chain, as a "
+            "share of that chain's total time (mix_edm, +12 dB, 512-sample blocks). Regenerate with "
+            "osl_cpubench --write.\",\n"
+         << " \"default_realtime\": " << static_cast<int>(report.realtimeFactor) << ",\n \"share\": {";
+    const char* separator = "\n";
+    for (const Cost& cost : report.costs) {
+        file << separator << "  \"" << cost.label << "\": " << formatted("%.4f", cost.share);
+        separator = ",\n";
+    }
+    file << "\n }\n}\n";
+    std::printf("\nwrote %s\n", path.c_str());
+}
+
+int checkReport(const Options& options, const Report& report) {
+    const Json stored = Json::load(options.checkPath);
+    int failures = 0;
+    if (report.realtimeFactor < options.minRealtime) {
+        std::printf("FAIL default chain runs at x%.1f realtime, below the floor x%.0f\n", report.realtimeFactor,
+                    options.minRealtime);
+        ++failures;
+    }
+    for (const Cost& cost : report.costs) {
+        const Json* storedShare = stored["share"].find(cost.label);
+        if (!storedShare) {
+            std::printf("note: %s has no stored share\n", cost.label.c_str());
+            continue;
+        }
+        const double limit = storedShare->num * options.tolerance + options.slack;
+        if (cost.share > limit) {
+            std::printf("FAIL %s takes %.1f %% of the default chain's time; stored %.1f %%, limit %.1f %%\n",
+                        cost.label.c_str(), 100 * cost.share, 100 * storedShare->num, 100 * limit);
+            ++failures;
+        }
+    }
+    std::printf("\n%s: %d check(s) failed (limit: stored share x %.2f + %.0f %% of the chain)\n",
+                failures ? "FAILED" : "ok", failures, options.tolerance, 100 * options.slack);
+    return failures ? 1 : 0;
+}
+
+int run(const Options& options) {
+    const Report report = measureCosts(options);
+    if (!options.writePath.empty())
+        writeReport(options.writePath, report);
+    return options.checkPath.empty() ? 0 : checkReport(options, report);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string audio = "fixtures/corpus/mix_edm.wav", preset = "presets/recommended.json", write, check;
-    int reps = 7;
-    double tol = 1.5, minRt = 10, slack = 0.02;
-    for (int i = 1; i < argc; ++i) {
-        auto next = [&]() -> std::string {
-            if (i + 1 >= argc) throw std::runtime_error(std::string("missing value for ") + argv[i]);
-            return argv[++i];
-        };
-        try {
-            if (!std::strcmp(argv[i], "--audio")) audio = next();
-            else if (!std::strcmp(argv[i], "--preset")) preset = next();
-            else if (!std::strcmp(argv[i], "--reps")) reps = std::stoi(next());
-            else if (!std::strcmp(argv[i], "--write")) write = next();
-            else if (!std::strcmp(argv[i], "--check")) check = next();
-            else if (!std::strcmp(argv[i], "--tolerance")) tol = std::stod(next());
-            else if (!std::strcmp(argv[i], "--min-rt")) minRt = std::stod(next());
-            else if (!std::strcmp(argv[i], "--slack")) slack = std::stod(next());
-            else { std::cerr << "unknown argument " << argv[i] << "\n"; return 2; }
-        } catch (const std::exception& e) { std::cerr << e.what() << "\n"; return 2; }
-    }
-    try {
-        Wav in = readAudio(audio.c_str());
-        const double secs = static_cast<double>(in.d.size() / static_cast<size_t>(in.ch)) / in.fs;
-        Config base;
-        offline::mergeJson(base, Json::load(preset));
-        base.inputGainDb = 12;
-
-        // Each component is timed in its slot of the default chain (the default's own components in
-        // the default chain itself). share = its slot time / the default chain's total time.
-        const Timing def = timeChain(base, in, reps);
-        std::map<std::string, double> share;
-        std::vector<std::string> order;
-        std::printf("Default chain: x%.0f realtime\n\n| slot | component | share of the default chain | ns per sample |\n"
-                    "|---|---|---|---|\n", secs / def.total);
-        const double perSample = 1e9 / (secs * in.fs);
-        std::printf("| input | gain | %.1f %% | %.1f |\n", 100 * def.slot[0] / def.total, def.slot[0] * perSample);
-        share["input"] = def.slot[0] / def.total;
-        order.push_back("input");
-        for (auto& c : offline::registry()) {
-            Config v = base;
-            SlotConfig* s = v.slot(c.slot);
-            const bool isDefault = s->type == c.name;
-            Timing t = def;
-            if (!isDefault) {
-                s->type = c.name;
-                s->v.clear();
-                t = timeChain(v, in, reps);
-            }
-            const int k = slotIndex(c.slot);
-            const std::string label = std::string(c.slot) + "=" + c.name;
-            share[label] = t.slot[k] / def.total;
-            order.push_back(label);
-            std::printf("| %s | %s%s | %.1f %% | %.1f |\n", c.slot, c.name, isDefault ? " (default)" : "",
-                        100 * share[label], t.slot[k] * perSample);
-        }
-        const double tDefault = def.total;
-        if (!write.empty()) {
-            std::ofstream f(write);
-            f << "{\n \"_doc\": \"osl_cpubench: time each component takes in its slot of the plugin default chain, as a "
-                 "share of that chain's total time (mix_edm, +12 dB, 512-sample blocks). Regenerate with "
-                 "osl_cpubench --write.\",\n";
-            f << " \"default_realtime\": " << static_cast<int>(secs / tDefault) << ",\n \"share\": {\n";
-            size_t k = 0;
-            for (auto& label : order) {
-                char buf[64];
-                std::snprintf(buf, sizeof buf, "%.4f", share[label]);
-                f << "  \"" << label << "\": " << buf << (++k < order.size() ? ",\n" : "\n");
-            }
-            f << " }\n}\n";
-            std::printf("\nwrote %s\n", write.c_str());
-        }
-
-        if (!check.empty()) {
-            Json exp = Json::load(check);
-            int fails = 0;
-            const double rt = secs / tDefault;
-            if (rt < minRt) {
-                std::printf("FAIL default chain runs at x%.1f realtime, below the floor x%.0f\n", rt, minRt);
-                ++fails;
-            }
-            for (auto& [label, r] : exp["share"].obj) {
-                auto it = share.find(label);
-                if (it == share.end()) { std::printf("note: %s is no longer a component\n", label.c_str()); continue; }
-                const double lim = r.num * tol + slack;
-                if (it->second > lim) {
-                    std::printf("FAIL %s takes %.1f %% of the default chain's time; stored %.1f %%, limit %.1f %%\n",
-                                label.c_str(), 100 * it->second, 100 * r.num, 100 * lim);
-                    ++fails;
-                }
-            }
-            std::printf("\n%s: %d check(s) failed (limit: stored share x %.2f + %.0f %% of the chain)\n",
-                        fails ? "FAILED" : "ok", fails, tol, 100 * slack);
-            return fails ? 1 : 0;
-        }
-    } catch (const std::exception& e) { std::cerr << "error: " << e.what() << "\n"; return 2; }
-    return 0;
+    return runTool([&] { return run(parseOptions(argc, argv)); });
 }

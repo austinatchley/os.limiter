@@ -1,0 +1,4 @@
+# The osl_bench runs with stored results in this folder: name, then arguments.
+# Read by cpp/CMakeLists.txt (ctest), tests/test_bench.py and tools/regen_fixtures.py.
+preset_iso preset presets/recommended.json presets/punchy.json presets/sub_safe.json presets/classic.json presets/al1_style.json --iso
+ofat ofat --only mix_edm,src_kick,src_bass,probe_sub41

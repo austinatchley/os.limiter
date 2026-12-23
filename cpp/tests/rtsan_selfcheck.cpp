@@ -7,7 +7,7 @@
 
 static double allocateInRealtimeContext(int n) noexcept OSL_NONBLOCKING {
     std::vector<double> v(static_cast<size_t>(n), 1.0);
-    asm volatile("" : : "r"(v.data()) : "memory");   // keep the allocation from being optimised away
+    asm volatile("" : : "r"(v.data()) : "memory");  // keep the allocation from being optimised away
     return v[0];
 }
 

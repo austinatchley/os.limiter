@@ -1,14 +1,13 @@
-// osl::Limiter - the chain. Slots hold std::variant<...> of components; std::visit happens once
-// per slot per block, so swapping costs nothing per sample. Config keys mirror the Python
-// presets / `--set` syntax: "character", "input_gain_db", "smoother.type", "smoother.order", ...
+// osl::Limiter - the chain:
+//   input gain -> detector -> linker -> window -> release -> smoother -> gain -> true-peak stage
+// Each slot holds a std::variant of its components (Stages.h) and is dispatched once per block, so being
+// able to swap them costs nothing per sample.
 #pragma once
-#include <functional>
-#include <sstream>
 #ifdef OSL_PROFILE_SLOTS
 #include <chrono>
 #endif
 
-#include "Components.h"
+#include "Stages.h"
 
 // RealtimeSanitizer (#12): with clang >= 20 and -fsanitize=realtime, every function marked
 // OSL_NONBLOCKING aborts the program if it allocates, locks or makes a blocking system call,
@@ -24,191 +23,189 @@
 
 namespace osl {
 
-using DetectorV = std::variant<PeakDetector, SlopePredictDetector, TruePeakDetector, BassAwareDetector>;
-using LinkerV   = std::variant<CorrelationLink, DualMonoLink, FixedLink, MidWeightedLink>;
-using WindowV   = std::variant<LFTrackedWindow, NoWindow, FixedWindow, NoteWindow>;
-using ReleaseV  = std::variant<DualRelease, OnePoleRelease, CrestRelease>;
-using SmootherV = std::variant<CascadeSmoother, NoSmoother, SlewJerkSmoother, ShapedSmoother<0>, ShapedSmoother<1>>;
-using TPV       = std::variant<LookaheadHannTP, NoTP, HardClipTP, SoftClipOSTP>;
-
-struct Config {
-    double inputGainDb = 0, ceilingDb = -0.6, headroomDb = 0.3, character = 0.5;
-    SlotConfig detector{"peak", {}}, linker{"correlation", {}}, window{"lf_tracked", {}},
-               release{"dual", {}}, smoother{"cascade", {}}, tp{"lookahead_hann", {}};
-
-    // "key=value" with the same keys as Python (`smoother.type=cascade`, `character=0.7`).
-    void set(const std::string& kv) {
-        auto eq = kv.find('=');
-        if (eq == std::string::npos) throw std::runtime_error("expected key=value: " + kv);
-        std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
-        auto dot = k.find('.');
-        if (dot == std::string::npos) {
-            double d = std::stod(v);
-            if (k == "input_gain_db") inputGainDb = d; else if (k == "ceiling_db") ceilingDb = d;
-            else if (k == "headroom_db") headroomDb = d; else if (k == "character") character = d;
-            else throw std::runtime_error("unknown key " + k);
-            return;
-        }
-        SlotConfig* s = slot(k.substr(0, dot));
-        std::string p = k.substr(dot + 1);
-        if (p == "type") { if (v != s->type) { s->type = v; s->v.clear(); } }
-        else s->v[p] = v == "true" ? 1.0 : v == "false" ? 0.0 : std::stod(v);   // JSON booleans, as in Python
-    }
-    SlotConfig* slot(const std::string& n) {
-        if (n == "detector") return &detector;
-        if (n == "linker") return &linker;
-        if (n == "window") return &window;
-        if (n == "release") return &release;
-        if (n == "smoother") return &smoother;
-        if (n == "tp") return &tp;
-        throw std::runtime_error("unknown slot " + n);
-    }
-};
-
-template <class V> V makeVariant(const std::string& type, const std::map<std::string, std::function<V()>>& f) {
-    auto it = f.find(type);
-    if (it == f.end()) throw std::runtime_error("unknown component type " + type);
-    return it->second();
-}
-
 class Limiter {
 public:
-    void prepare(double fs, int maxBlock, const Config& cfg) {   // may allocate; call off the audio thread
-        cfg_ = cfg; fs_ = fs; maxBlock_ = maxBlock;
-        double ch = std::clamp(cfg.character, 0.0, 1.0);
-        det_ = makeVariant<DetectorV>(cfg.detector.type, {{"peak", [] { return DetectorV{PeakDetector{}}; }},
-                                                          {"slope_predict", [] { return DetectorV{SlopePredictDetector{}}; }},
-                                                          {"true_peak", [] { return DetectorV{TruePeakDetector{}}; }},
-                                                          {"bass_aware", [] { return DetectorV{BassAwareDetector{}}; }}});
-        lnk_ = makeVariant<LinkerV>(cfg.linker.type, {{"correlation", [] { return LinkerV{CorrelationLink{}}; }},
-                                                      {"dual_mono", [] { return LinkerV{DualMonoLink{}}; }},
-                                                      {"fixed", [] { return LinkerV{FixedLink{}}; }},
-                                                      {"mid_weighted", [] { return LinkerV{MidWeightedLink{}}; }}});
-        win_ = makeVariant<WindowV>(cfg.window.type, {{"lf_tracked", [] { return WindowV{LFTrackedWindow{}}; }},
-                                                      {"none", [] { return WindowV{NoWindow{}}; }},
-                                                      {"fixed", [] { return WindowV{FixedWindow{}}; }},
-                                                      {"note", [] { return WindowV{NoteWindow{}}; }}});
-        rel_ = makeVariant<ReleaseV>(cfg.release.type, {{"dual", [] { return ReleaseV{DualRelease{}}; }},
-                                                        {"one_pole", [] { return ReleaseV{OnePoleRelease{}}; }},
-                                                        {"crest", [] { return ReleaseV{CrestRelease{}}; }}});
-        smo_ = makeVariant<SmootherV>(cfg.smoother.type, {{"cascade", [] { return SmootherV{CascadeSmoother{}}; }},
-                                                          {"none", [] { return SmootherV{NoSmoother{}}; }},
-                                                          {"slew_jerk", [] { return SmootherV{SlewJerkSmoother{}}; }},
-                                                          {"raised_cosine", [] { return SmootherV{ShapedSmoother<0>{}}; }},
-                                                          {"smoothstep", [] { return SmootherV{ShapedSmoother<1>{}}; }}});
-        tp_ = makeVariant<TPV>(cfg.tp.type, {{"lookahead_hann", [] { return TPV{LookaheadHannTP{}}; }},
-                                             {"none", [] { return TPV{NoTP{}}; }},
-                                             {"hard_clip", [] { return TPV{HardClipTP{}}; }},
-                                             {"softclip_os", [] { return TPV{SoftClipOSTP{}}; }}});
-        auto prep = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.prepare(fs, maxBlock, ch, sc); }, var); };
-        prep(det_, cfg.detector); prep(lnk_, cfg.linker); prep(win_, cfg.window);
-        prep(rel_, cfg.release); prep(smo_, cfg.smoother); prep(tp_, cfg.tp);
-        blk_.prepare(maxBlock);
-        inGain_ = inGainTarget_ = std::pow(10.0, cfg.inputGainDb / 20.0);
-        gainSmooth_ = std::exp(-1.0 / (0.020 * fs));   // 20 ms input-gain glide
-        maxGr_ = maxTpGr_ = 0;
+    // May allocate; call off the audio thread. Throws on a block size below 1, an unknown component type
+    // or a parameter the chosen component does not have.
+    void prepare(double fs, int maxBlock, const Config& config) {
+        if (maxBlock < 1)
+            throw std::runtime_error("block size must be at least 1, got " + std::to_string(maxBlock));
+        config_ = config;
+        config_.character = std::clamp(config.character, 0.0, 1.0);
+        sampleRate_ = fs;
+        prepareSlot("detector", detector_, config_.detector, maxBlock);
+        prepareSlot("linker", linker_, config_.linker, maxBlock);
+        prepareSlot("window", window_, config_.window, maxBlock);
+        prepareSlot("release", release_, config_.release, maxBlock);
+        prepareSlot("smoother", smoother_, config_.smoother, maxBlock);
+        prepareSlot("tp", tpStage_, config_.tp, maxBlock);
+        block_.prepare(maxBlock);
+        inputGain_ = inputGainTarget_ = dbToGain(config.inputGainDb);
+        inputGainCoef_ = std::exp(-1.0 / (0.020 * fs));  // 20 ms glide
+        resetMeters();
     }
 
-    // ---- live parameter changes: RT-safe (no allocation, no state reset) ----
-    void setInputGainDb(double db) noexcept OSL_NONBLOCKING { cfg_.inputGainDb = db; inGainTarget_ = std::pow(10.0, db / 20.0); }
-    void setCeilingDb(double db) noexcept OSL_NONBLOCKING { cfg_.ceilingDb = db; }                // applied per block (threshold)
-    void setCharacter(double c) noexcept OSL_NONBLOCKING {
-        cfg_.character = std::clamp(c, 0.0, 1.0);
-        reconfigure();
-    }
-    // Change one numeric slot parameter, e.g. ("linker", "min", 0.3). Keys must already exist in the
-    // slot's map to stay allocation-free; prime them via Config before prepare() for automation.
-    void setSlotParam(const char* slot, const char* key, double v) noexcept OSL_NONBLOCKING {
-        auto* sc = cfg_.slot(slot);
-        auto it = sc->v.find(key);
-        if (it != sc->v.end()) it->second = v;
-        reconfigure();
-    }
-    const Config& config() const { return cfg_; }
-
-    int latency() const {
-        int l = 0;
-        std::visit([&](auto& c) { l += c.latency(); }, det_);
-        std::visit([&](auto& c) { l += c.latency(); }, tp_);
-        return l;
-    }
-
-    // RT-safe. n <= maxBlock. Stereo in place.
-    void process(float* L, float* R, int n) noexcept OSL_NONBLOCKING {
-        Block& b = blk_;
-#ifdef OSL_PROFILE_SLOTS   // osl_cpubench only: time spent per slot, in kSlotTimes order
-        auto t = std::chrono::steady_clock::now();
-        auto lap = [&](int k) {
-            auto now = std::chrono::steady_clock::now();
-            slotNs_[k] += static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - t).count());
-            t = now;
+    // Stereo, in place; frames <= maxBlock.
+    void process(float* left, float* right, int frames) noexcept OSL_NONBLOCKING {
+        block_.frames = frames;
+        block_.thresholdDb = config_.ceilingDb - config_.headroomDb;
+        startTiming();
+        applyInputGain(left, right);
+        endTiming(0);
+        const auto run = [this](auto& component) {
+            component.process(block_);
         };
-#else
-        auto lap = [](int) {};
-#endif
-        b.n = n; b.ceilingDb = cfg_.ceilingDb; b.thrDb = cfg_.ceilingDb - cfg_.headroomDb;
-        for (int i = 0; i < n; ++i) {
-            if (inGain_ != inGainTarget_) {
-                inGain_ = inGainTarget_ + (inGain_ - inGainTarget_) * gainSmooth_;
-                if (std::abs(inGain_ - inGainTarget_) < 1e-9) inGain_ = inGainTarget_;
-            }
-            // A NaN or inf from upstream would poison every recursive state for good (silence or
-            // NaN until the next reset). Treat it as silence instead; finite input is untouched.
-            const float l = std::isfinite(L[i]) ? L[i] : 0.0f, r = std::isfinite(R[i]) ? R[i] : 0.0f;
-            b.x[0][i] = static_cast<double>(l) * inGain_; b.x[1][i] = static_cast<double>(r) * inGain_;
-        }
-        lap(0);
-        std::visit([&](auto& c) { c.process(b); }, det_); lap(1);
-        std::visit([&](auto& c) { c.process(b); }, lnk_); lap(2);
-        std::visit([&](auto& c) { c.process(b); }, win_); lap(3);
-        std::visit([&](auto& c) { c.process(b); }, rel_); lap(4);
-        std::visit([&](auto& c) { c.process(b); }, smo_); lap(5);
-        std::visit([&](auto& tp) {
-            for (int i = 0; i < n; ++i) {
-                double l = b.x[0][i] * std::pow(10.0, -b.gr[0][i] / 20.0);
-                double r = b.x[1][i] * std::pow(10.0, -b.gr[1][i] / 20.0);
-                maxGr_ = std::max({maxGr_, b.gr[0][i], b.gr[1][i]});
-                b.tpGr[i] = tp.process(l, r, cfg_.ceilingDb);
-                maxTpGr_ = std::max(maxTpGr_, b.tpGr[i]);
-                L[i] = static_cast<float>(l); R[i] = static_cast<float>(r);
-            }
-        }, tp_);
-        lap(6);
+        std::visit(run, detector_);
+        endTiming(1);
+        std::visit(run, linker_);
+        endTiming(2);
+        std::visit(run, window_);
+        endTiming(3);
+        std::visit(run, release_);
+        endTiming(4);
+        std::visit(run, smoother_);
+        endTiming(5);
+        applyReduction(left, right);
+        endTiming(6);
     }
 
-#ifdef OSL_PROFILE_SLOTS
+    // ---- live parameter changes: real-time safe (no allocation, no state reset) ----
+    void setInputGainDb(double db) noexcept OSL_NONBLOCKING {
+        config_.inputGainDb = db;
+        inputGainTarget_ = dbToGain(db);
+    }
+    void setCeilingDb(double db) noexcept OSL_NONBLOCKING { config_.ceilingDb = db; }  // from the next block
+    void setCharacter(double character) noexcept OSL_NONBLOCKING {
+        config_.character = std::clamp(character, 0.0, 1.0);
+        configureSlots();
+    }
+    // Change one numeric slot parameter, e.g. ("linker", "min", 0.3). To stay allocation-free it only changes
+    // parameters that were set in the Config given to prepare(); others are left alone.
+    void setSlotParam(const char* slot, const char* name, double value) noexcept OSL_NONBLOCKING {
+        auto& params = config_.slot(slot)->params;
+        const auto it = params.find(name);
+        if (it != params.end())
+            it->second = value;
+        configureSlots();
+    }
+
+    const Config& config() const { return config_; }
+
+    // Samples between input and output. The stage-1 gain reduction is detectorLatency() behind the input.
+    int latency() const { return detectorLatency() + slotLatency(tpStage_); }
+    int detectorLatency() const { return slotLatency(detector_); }
+
+    // ---- readouts ----
+    // Largest gain reduction (dB) since the last resetMeters(): stage 1 and TP stage.
+    double maxGr() const { return maxReductionDb_; }
+    double maxTpGr() const { return maxTpReductionDb_; }
+    void resetMeters() { maxReductionDb_ = maxTpReductionDb_ = 0; }
+    // At the last sample; 0 if the slot does not produce it.
+    double lastLinkAmount() const { return last(block_.linkAmount); }
+    double lastWindowMs() const { return last(block_.windowMs); }
+    // Gain reduction (dB) of the last processed block, per sample.
+    const double* grTrace(int ch) const { return block_.reductionDb[ch].data(); }
+    const double* tpGrTrace() const { return block_.tpReductionDb.data(); }
+
+#ifdef OSL_PROFILE_SLOTS  // osl_cpubench only: time spent in each part of process()
     // input gain, detector, linker, window, release, smoother, gain + TP stage
     static constexpr int kSlotTimes = 7;
     const double* slotNs() const { return slotNs_; }
-    void resetSlotNs() { for (double& v : slotNs_) v = 0; }
 #endif
-
-    void resetMeters() { maxGr_ = maxTpGr_ = 0; }
-    double maxGr() const { return maxGr_; }
-    double maxTpGr() const { return maxTpGr_; }
-    // last-sample internal state, for UI readouts (0 if the slot does not produce it)
-    double lastLambda() const { return blk_.n ? blk_.lambda[blk_.n - 1] : 0.0; }
-    // TP-stage gain reduction (dB) of the last processed block, per output sample
-    const double* tpGrTrace() const { return blk_.tpGr.data(); }
-    int detectorLatency() const { int l = 0; std::visit([&](auto& c) { l = c.latency(); }, det_); return l; }
-    // stage-1 gain reduction (dB) of the last processed block, per channel
-    const double* grTrace(int ch) const { return blk_.gr[ch & 1].data(); }
-    double lastWindowMs() const { return blk_.n ? blk_.windowMs[blk_.n - 1] : 0.0; }
 
 private:
-    void reconfigure() {
-        double ch = cfg_.character;
-        auto conf = [&](auto& var, const SlotConfig& sc) { std::visit([&](auto& c) { c.configure(fs_, ch, sc); }, var); };
-        conf(det_, cfg_.detector); conf(lnk_, cfg_.linker); conf(win_, cfg_.window);
-        conf(rel_, cfg_.release); conf(smo_, cfg_.smoother); conf(tp_, cfg_.tp);
+    template <class Slot>
+    void prepareSlot(const std::string& slot, Slot& stage, const SlotConfig& config, int maxBlock) {
+        selectComponent(stage, config.type);
+        std::set<std::string> known;
+        SlotConfig recording = config;
+        recording.namesRead = &known;
+        std::visit([&](auto& component) { component.prepare(sampleRate_, maxBlock, config_.character, recording); },
+                   stage);
+        for (const auto& param : config.params)
+            if (known.count(param.first) == 0)
+                throw std::runtime_error("unknown parameter " + slot + "." + param.first + " (" + slot +
+                                         ".type=" + config.type + ")");
     }
-    double inGainTarget_ = 1, gainSmooth_ = 0;
-    Config cfg_; double fs_ = 48000; int maxBlock_ = 0; double inGain_ = 1, maxGr_ = 0, maxTpGr_ = 0;
-    Block blk_;
+
+    void configureSlots() {
+        const auto configure = [this](auto& stage, const SlotConfig& config) {
+            std::visit([&](auto& component) { component.configure(sampleRate_, config_.character, config); }, stage);
+        };
+        configure(detector_, config_.detector);
+        configure(linker_, config_.linker);
+        configure(window_, config_.window);
+        configure(release_, config_.release);
+        configure(smoother_, config_.smoother);
+        configure(tpStage_, config_.tp);
+    }
+
+    void applyInputGain(const float* left, const float* right) {
+        // A NaN or inf from upstream would poison every recursive state for good (silence or NaN until the
+        // next reset). Treat it as silence instead; finite input is untouched.
+        const auto finite = [](float x) {
+            return static_cast<double>(std::isfinite(x) ? x : 0.0f);
+        };
+        for (int i = 0; i < block_.frames; ++i) {
+            if (inputGain_ != inputGainTarget_) {
+                inputGain_ = glide(inputGain_, inputGainTarget_, inputGainCoef_);
+                if (std::abs(inputGain_ - inputGainTarget_) < 1e-9)
+                    inputGain_ = inputGainTarget_;
+            }
+            block_.audio[0][i] = finite(left[i]) * inputGain_;
+            block_.audio[1][i] = finite(right[i]) * inputGain_;
+        }
+    }
+
+    void applyReduction(float* leftOut, float* rightOut) {
+        std::visit(
+            [&](auto& tpStage) {
+                for (int i = 0; i < block_.frames; ++i) {
+                    const double leftDb = block_.reductionDb[0][i], rightDb = block_.reductionDb[1][i];
+                    double left = block_.audio[0][i] * dbToGain(-leftDb);
+                    double right = block_.audio[1][i] * dbToGain(-rightDb);
+                    const double tpDb = tpStage.process(left, right, config_.ceilingDb);
+                    block_.tpReductionDb[i] = tpDb;
+                    maxReductionDb_ = std::max({maxReductionDb_, leftDb, rightDb});
+                    maxTpReductionDb_ = std::max(maxTpReductionDb_, tpDb);
+                    leftOut[i] = static_cast<float>(left);
+                    rightOut[i] = static_cast<float>(right);
+                }
+            },
+            tpStage_);
+    }
+
+    template <class Slot>
+    static int slotLatency(const Slot& stage) {
+        return std::visit([](const auto& component) { return component.latency(); }, stage);
+    }
+    double last(const Samples& samples) const { return block_.frames ? samples[block_.frames - 1] : 0.0; }
+
 #ifdef OSL_PROFILE_SLOTS
-    double slotNs_[7] = {};
+    void startTiming() { lapStart_ = std::chrono::steady_clock::now(); }
+    void endTiming(int part) {
+        const auto now = std::chrono::steady_clock::now();
+        slotNs_[part] += std::chrono::duration<double, std::nano>(now - lapStart_).count();
+        lapStart_ = now;
+    }
+    std::chrono::steady_clock::time_point lapStart_;
+    double slotNs_[kSlotTimes] = {};
+#else
+    void startTiming() {}
+    void endTiming(int) {}
 #endif
-    DetectorV det_; LinkerV lnk_; WindowV win_; ReleaseV rel_; SmootherV smo_; TPV tp_;
+
+    Config config_;
+    double sampleRate_ = 48000;
+    double inputGain_ = 1, inputGainTarget_ = 1, inputGainCoef_ = 0;
+    Block block_;
+    Detector detector_;
+    Linker linker_;
+    Window window_;
+    Release release_;
+    Smoother smoother_;
+    TruePeakStage tpStage_;
+    double maxReductionDb_ = 0, maxTpReductionDb_ = 0;
 };
 
 }  // namespace osl
