@@ -1,5 +1,9 @@
 # os.limiter: zero-lookahead mastering limiter by os.10 (prototype)
 
+> **os.limiter has moved to [os.suite](https://github.com/austinatchley/os.suite/tree/main/limiter).** The code, its history and all new work are there.
+> Please report problems in [os.suite's issues](https://github.com/austinatchley/os.suite/issues). This repository stays as it was, for its older issues and
+> pull requests.
+
 A component-based mastering limiter. The DSP is a header-only C++17 engine (`cpp/include/osl`) that the JUCE plugin wraps bit for bit. It began as a Python reference implementation; the C++ engine nulled against it at −150 dB or deeper before the Python engine was retired, and stored renders from that point now guard every component combination.
 
 ![plugin](docs/plugin_ui.png)
